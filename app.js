@@ -270,7 +270,7 @@ function itemRow(a, opts = {}) {
 
 VIEWS.home = () => {
   const now = new Date(), hr = now.getHours();
-  const greet = hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
+  const greet = hr < 12 ? "Good morning Lahiru" : hr < 17 ? "Good afternoon Lahiru" : "Good evening Lahiru";
   const today = agenda(now), tmr = agenda(new Date(now.getTime() + 86400000));
   const upcomingToday = today.filter(a => a.noTime || a.t > now - 10 * 60000);
   const next = today.find(a => !a.noTime && a.t > now) || tmr.find(a => !a.noTime);
