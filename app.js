@@ -676,7 +676,7 @@ VIEWS.settings = () => {
     <button class="btn" id="sNotif">${"Notification" in window && Notification.permission === "granted" ? "✅ Notifications enabled" : "Enable notifications"}</button>
     <h3 style="margin-top:18px">💾 Backup</h3><div class="row wrap"><button class="btn" id="sExp">Export JSON backup</button><button class="btn dan" id="sReset">Clear local data</button></div>
     ${log.length ? `<h3 style="margin-top:18px">⚠️ Sync log</h3><div class="tiny" style="white-space:pre-wrap">${esc(log.join("\n"))}</div>` : ""}
-    <div class="tiny" style="margin-top:14px">UniHelp v6.4 · works offline · data: your Google Sheet</div></div>
+    <div class="tiny" style="margin-top:14px">UniHelp v6.4.2 · works offline · data: your Google Sheet</div></div>
   </div>`;
 };
 BIND.settings = () => {
