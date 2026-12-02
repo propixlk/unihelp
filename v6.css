@@ -112,3 +112,59 @@ body.plantmode #zentime{display:none}
 .hlist h3{margin:0 0 8px}
 .hrow{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:13.5px}
 .hrow b{min-width:58px}.hrow span{color:var(--tx2);overflow-wrap:anywhere}
+
+/* ═════ 🎓 Focus Studio ═════ */
+.fxcol{display:grid;gap:16px;align-content:start;min-width:0}
+/* timer card: soft aurora, glowing ring, tick marks, calm pulse while running */
+.timercard{position:relative;overflow:hidden}
+.timercard::before{content:"";position:absolute;inset:-40% -30% 30% -30%;z-index:-1;pointer-events:none;filter:blur(30px);
+  background:radial-gradient(40% 50% at 30% 40%,rgba(255,122,102,.22),transparent 70%),radial-gradient(35% 45% at 72% 55%,rgba(139,156,255,.18),transparent 70%);animation:aur 14s ease-in-out infinite alternate}
+.timercard.brk::before{background:radial-gradient(40% 50% at 30% 40%,rgba(45,212,191,.22),transparent 70%),radial-gradient(35% 45% at 72% 55%,rgba(139,156,255,.14),transparent 70%)}
+#tcard.plant::before{background:radial-gradient(40% 50% at 30% 40%,rgba(52,211,153,.24),transparent 70%),radial-gradient(35% 45% at 72% 55%,rgba(45,212,191,.14),transparent 70%)}
+@keyframes aur{to{transform:translate3d(6%,4%,0) scale(1.1)}}
+.ring .prog{filter:drop-shadow(0 0 7px rgba(255,122,102,.55))}
+.timercard.brk .ring .prog{filter:drop-shadow(0 0 7px rgba(45,212,191,.55))}
+.ring::after{content:"";position:absolute;inset:-7px;border-radius:50%;pointer-events:none;
+  background:repeating-conic-gradient(from -.3deg,rgba(255,255,255,.26) 0 .6deg,transparent .6deg 6deg);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px));mask:radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px))}
+#tcard.plant .ring::after{display:none}
+.timercard.run .ring{animation:rpulse 4s ease-in-out infinite}
+@keyframes rpulse{50%{transform:scale(1.012)}}
+.coach{margin-top:14px;max-width:430px;width:100%;min-height:40px;text-align:center;font-size:13.5px;line-height:1.4;padding:9px 14px;border-radius:14px;
+  background:rgba(255,255,255,.06);border:1px solid var(--line);box-shadow:var(--edge)}
+.timercard.brk .coach{border-color:rgba(45,212,191,.35)}
+
+/* study method + technique */
+.mgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mcard{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:11px 12px;border-radius:14px;background:var(--hi);border:1px solid var(--line);
+  color:var(--tx);cursor:pointer;box-shadow:var(--edge);transition:transform .12s,border-color .15s,background .15s}
+.mcard .mi{font-size:22px;line-height:1}.mcard b{font-size:14px}.mcard i{font-style:normal;font-size:12px;color:var(--tx2)}
+.mcard:hover{border-color:rgba(255,255,255,.3)}.mcard:active{transform:scale(.98)}
+.mcard.on{background:linear-gradient(135deg,rgba(111,125,255,.32),rgba(143,116,245,.18));border-color:rgba(160,170,255,.55)}
+.how{font-size:13px;color:var(--tx2);line-height:1.5;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px}
+.how b{color:var(--tx)}.how ol{margin:6px 0 0;padding-left:20px}.how li{margin:2px 0}
+
+/* break lab: box breathing */
+.breathwrap{display:flex;flex-direction:column;align-items:center;gap:10px;padding:10px 0 6px}
+.breath{width:120px;height:120px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#5eead4,rgba(45,212,191,.35) 60%,rgba(45,212,191,.08));
+  box-shadow:0 0 40px rgba(45,212,191,.35),inset 0 0 20px rgba(255,255,255,.15);animation:breathe 16s ease-in-out infinite}
+@keyframes breathe{0%{transform:scale(.62)}25%,50%{transform:scale(1)}75%,100%{transform:scale(.62)}}
+.blabel{font-weight:700;color:var(--break);min-height:20px}
+.ideas{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ideas span{font-size:12.5px;padding:5px 10px;border-radius:99px;background:var(--glass);border:1px solid var(--line);color:var(--tx2)}
+
+/* reflection */
+.reflect{border-color:rgba(160,170,255,.45)}
+.rate{display:flex;gap:8px}
+.rate button{flex:1;font-size:24px;padding:8px 0;border-radius:14px;background:var(--hi);border:1px solid var(--line);cursor:pointer;filter:grayscale(.7);opacity:.7;transition:.15s}
+.rate button.on{filter:none;opacity:1;transform:scale(1.07);border-color:var(--acc);background:rgba(139,156,255,.2)}
+
+/* level + badges */
+.lvl{background:linear-gradient(135deg,rgba(102,116,245,.2),rgba(52,211,153,.08))}
+.lvlem{font-size:34px;line-height:1;width:58px;height:58px;display:grid;place-items:center;border-radius:18px;background:var(--hi);border:1px solid var(--line);box-shadow:var(--edge);flex:none}
+.lvln{font-size:22px;font-weight:800;letter-spacing:-.01em}
+.badges{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px}
+.badge{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid var(--line);text-align:center}
+.badge span{font-size:20px}.badge i{font-style:normal;font-size:10px;color:var(--tx2);line-height:1.2}
+.badge.off{filter:grayscale(1);opacity:.4}
+.gardencard .garden span{transition:transform .15s;cursor:default}.gardencard .garden span:hover{transform:scale(1.25)}

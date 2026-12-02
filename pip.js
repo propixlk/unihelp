@@ -1,9 +1,11 @@
 /* UniHelp add-on (loads after v6.js): 🗗 floating circle window (Picture-in-Picture) for the Pomodoro
- * timer or the growing plant. Desktop Chrome/Edge: small always-on-top window with play/reset buttons.
- * Android / other browsers: circle video Picture-in-Picture (play/pause from the PiP controls). */
+ * timer or the growing plant.  👁 VIEW ONLY — the pop-out can never start / pause / reset the timer.
+ * (Clicks, keys, media keys and the browser's own PiP play/pause button are all ignored; pause from the app's ▶/❚❚ button.)
+ * Desktop Chrome/Edge: small always-on-top window.  Android / other browsers: circle video Picture-in-Picture. */
 (() => {
 "use strict";
 const PIP = { win: null, video: null, canvas: null, iv: null };
+const MS_ACTIONS = ["play", "pause", "stop", "seekbackward", "seekforward", "previoustrack", "nexttrack"];
 const isPlant = () => S.settings.pomo.style === "plant" && T.st.mode === "focus";
 
 // the plant picture is read from the SVG the app already keeps up to date (zen overlay)
@@ -27,6 +29,8 @@ function draw(c) {
   ctx.clearRect(0, 0, W, W); ctx.fillStyle = "#05070d"; ctx.fillRect(0, 0, W, W);
   if (plant) {   // 🌱 only the growing plant — no circle, no ring, no time
     const im = plantImage(); if (im) { const h = W * .94, w = h * 200 / 240; ctx.drawImage(im, R - w / 2, W * .03, w, h); }
+    if (!T.st.running) { ctx.fillStyle = "rgba(5,7,13,.72)"; ctx.beginPath(); ctx.arc(W * .86, W * .12, W * .075, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#e9edf7"; ctx.font = `600 ${W * .07}px system-ui,sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("❚❚", W * .86, W * .12 + 1); }
     return;
   }
   ctx.save(); ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
@@ -42,20 +46,19 @@ function draw(c) {
   ctx.font = `300 ${W * .24}px system-ui,sans-serif`; ctx.fillText(clock, R, R * .98);
   ctx.font = `600 ${W * .06}px system-ui,sans-serif`; ctx.fillStyle = "#a3adc2"; ctx.fillText((MODE_LABEL[T.st.mode] || "") + (paused ? "  ❚❚" : ""), R, R * 1.4);
 }
-function loop() { try { tick(); } catch { } if (PIP.canvas) draw(PIP.canvas); const b = PIP.win && PIP.win.document.getElementById("pp"); if (b) b.textContent = T.st.running ? "❚❚" : "▶"; }
+function loop() { try { tick(); } catch { } if (PIP.canvas) draw(PIP.canvas); }
 
 async function openDoc() {
-  const w = await documentPictureInPicture.requestWindow({ width: 120, height: 160 });
-  w.document.head.insertAdjacentHTML("beforeend", `<title>UniHelp</title><style>html,body{margin:0;height:100%;background:#05070d;color:#e9edf7;font-family:system-ui,sans-serif;overflow:hidden}
-    body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}canvas{width:96px;height:96px;border-radius:50%;box-shadow:0 8px 30px rgba(0,0,0,.6)}
-    .r{display:flex;gap:6px}button{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.1);color:#fff;border-radius:99px;padding:4px 11px;font-size:12px;cursor:pointer}
-    button.p{background:linear-gradient(135deg,#6f7dff,#8f74f5);border-color:transparent;min-width:40px}</style>`);
+  const w = await documentPictureInPicture.requestWindow({ width: 160, height: 160 });
+  w.document.head.insertAdjacentHTML("beforeend", `<title>UniHelp</title><style>html,body{margin:0;height:100%;background:#05070d;overflow:hidden;cursor:default;
+    user-select:none;-webkit-user-select:none;pointer-events:none}body{display:flex;align-items:center;justify-content:center}
+    canvas{width:min(100vw,100vh);height:min(100vw,100vh);border-radius:50%;display:block}</style>`);
   const c = w.document.createElement("canvas"); c.width = c.height = 360;
-  const row = w.document.createElement("div"); row.className = "r";
-  row.innerHTML = '<button id="pr" title="Reset">↺</button><button id="pp" class="p" title="Start / Pause">▶</button>';
-  w.document.body.append(c, row);
-  row.querySelector("#pp").onclick = () => T.toggle();
-  row.querySelector("#pr").onclick = () => T.reset();
+  w.document.body.append(c);
+  // 👁 view only: nothing in this window can be focused, clicked or typed into
+  try { w.document.body.inert = true; } catch { }
+  ["keydown", "keyup", "keypress", "click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup", "contextmenu", "auxclick", "touchstart", "wheel"]
+    .forEach(t => w.addEventListener(t, ev => { ev.preventDefault(); ev.stopImmediatePropagation(); }, { capture: true, passive: false }));
   PIP.win = w; PIP.canvas = c; PIP.iv = w.setInterval(loop, 250);   // runs in the PiP window → never throttled
   w.addEventListener("pagehide", () => close(true));
   loop();
@@ -69,8 +72,11 @@ async function openVideo() {
   else if (v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode("picture-in-picture")) v.webkitSetPresentationMode("picture-in-picture");
   else { v.remove(); throw new Error("not supported"); }
   v.addEventListener("leavepictureinpicture", () => close(true));
-  try { navigator.mediaSession.metadata = new MediaMetadata({ title: "UniHelp Focus" });
-    navigator.mediaSession.setActionHandler("play", () => T.start()); navigator.mediaSession.setActionHandler("pause", () => T.pause()); } catch { }
+  // 👁 view only: the browser's PiP ▶/❚❚ button and keyboard media keys are swallowed — they must never touch the timer.
+  // (If the browser still pauses the picture, it is resumed at once so the view keeps moving.)
+  v.addEventListener("pause", () => { if (PIP.video === v) v.play().catch(() => { }); });
+  try { navigator.mediaSession.metadata = new MediaMetadata({ title: "UniHelp Focus", artist: "View only" }); navigator.mediaSession.playbackState = "playing"; } catch { }
+  MS_ACTIONS.forEach(a => { try { navigator.mediaSession.setActionHandler(a, () => { }); } catch { } });
   PIP.video = v; PIP.canvas = c; PIP.iv = setInterval(loop, 500);
 }
 function close(fromEvent) {
@@ -79,26 +85,26 @@ function close(fromEvent) {
   Object.assign(PIP, { win: null, video: null, canvas: null, iv: null });
   try { if (win && !fromEvent) win.close(); } catch { }
   try { if (video) { if (!fromEvent && document.pictureInPictureElement === video) document.exitPictureInPicture(); video.srcObject = null; video.remove(); } } catch { }
-  try { navigator.mediaSession.setActionHandler("play", null); navigator.mediaSession.setActionHandler("pause", null); } catch { }
+  MS_ACTIONS.forEach(a => { try { navigator.mediaSession.setActionHandler(a, null); } catch { } });
 }
 async function toggle(ev) {
   if (PIP.canvas) { close(); toast("Floating timer closed"); return; }
-  const hasDoc = "documentPictureInPicture" in window, wantDoc = hasDoc && ev && ev.shiftKey;   // Shift+click = window with buttons (shows the browser's site bar)
+  const hasDoc = "documentPictureInPicture" in window, wantDoc = hasDoc && ev && ev.shiftKey;   // Shift+click = small always-on-top window (shows the browser's site bar)
   try {
     if (wantDoc) await openDoc();
     else { try { await openVideo(); } catch (e) { close(true); if (hasDoc) await openDoc(); else throw e; } }
-    toast("Floating timer opened — it stays on top of other apps");
+    toast("Floating timer opened — view only (pause it from the app)");
   } catch (e) { close(true); toast("Pop-out is not supported on this browser — try Chrome or Edge"); }
 }
 window.UniPip = { toggle, draw };
 
 // ── button + shortcut on the Focus page (nothing else is changed)
 const _vf = VIEWS.focus;
-VIEWS.focus = () => _vf().replace('<button class="btn sm" id="tzen"', () => '<button class="btn sm" id="tpip" title="Floating circle (P) · Shift+click = window with buttons">🗗 Pop-out</button><button class="btn sm" id="tzen"');
+VIEWS.focus = () => _vf().replace('<button class="btn sm" id="tzen"', () => '<button class="btn sm" id="tpip" title="Floating circle, view only (P) · Shift+click = small always-on-top window">🗗 Pop-out</button><button class="btn sm" id="tzen"');
 const _bf = BIND.focus;
 BIND.focus = () => { _bf(); const b = $("#tpip"); if (b) b.onclick = e => toggle(e); };
 document.addEventListener("keydown", e => {
-  if ((e.key === "p" || e.key === "P") && !e.ctrlKey && !e.metaKey && !e.altKey && route() === "focus" && !e.target.closest("input,textarea,select") && !$("#modal").classList.contains("on")) toggle(e);
+  if ((e.key === "p" || e.key === "P") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && route() === "focus" && !e.target.closest("input,textarea,select") && !$("#modal").classList.contains("on")) toggle(e);
 });
 render.force = true; render();
 })();

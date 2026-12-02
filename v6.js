@@ -153,12 +153,20 @@ function plantSVG(p) {
   }
   return s + "</svg>";
 }
-function garden() {
-  const pl = rows("Pomodoro").filter(r => norm(r.Type) === "focus" && /plant/i.test(r.Note || ""))
+// The garden keeps its OWN record of planted sessions (uh_garden = session IDs), so plants survive a sync even if the
+// sheet / server does not give the "Note" column back. A plant = a focus row with the 🌱 note OR a remembered ID.
+const GK = "uh_garden";
+function plants() {
+  const ids = new Set((load(GK, []) || []).map(String));
+  return rows("Pomodoro").filter(r => norm(r.Type) === "focus" && (/plant/i.test(String(r.Note || "")) || ids.has(String(r.ID))))
     .sort((a, b) => (String(b.Date) + String(b["Start Time"])).localeCompare(String(a.Date) + String(a["Start Time"])));
-  const w = load(WK, []), em = m => m >= 45 ? "🌳" : m >= 25 ? "🌸" : "🌱";
-  return `<div class="card"><h3>🪴 My garden<span class="sp"></span><span class="tiny">${pl.length} grown · ${w.length} 🥀 withered</span></h3>${pl.length
-    ? `<div class="garden">${pl.slice(0, 60).map(r => `<span title="${esc(fmtD(parseD(r.Date)))} · ${esc(r.Minutes)} min">${em(Number(r.Minutes) || 0)}</span>`).join("")}</div>`
+}
+window.UniGarden = { count: () => plants().length };
+function garden() {
+  const pl = plants(), w = (load(WK, []) || []), em = m => m >= 45 ? "🌳" : m >= 25 ? "🌸" : "🌱";
+  return `<div class="card gardencard"><h3>🪴 My garden<span class="sp"></span><span class="tiny">${pl.length} grown · ${w.length} 🥀 withered</span>${w.length ? `<button class="btn sm" id="gclear" title="Clear the withered counter">🧹</button>` : ""}</h3>${pl.length
+    ? `<div class="garden">${pl.slice(0, 60).map(r => `<span title="${esc(fmtD(parseD(r.Date)))} · ${esc(r.Minutes)} min">${em(Number(r.Minutes) || 0)}</span>`).join("")}</div>
+       <div class="tiny" style="margin-top:8px">🌱 under 25 min · 🌸 25–44 min · 🌳 45+ min${pl.length > 60 ? ` · showing latest 60` : ""}</div>`
     : `<div class="empty">Switch to 🌱 Grow plant and finish a session to plant your first flower</div>`}</div>`;
 }
 
@@ -173,7 +181,8 @@ VIEWS.focus = () => {
     .replace('<div class="card"><h3>📈 Last 7 days', () => garden() + '<div class="card"><h3>📈 Last 7 days');
 };
 const _bf = BIND.focus;
-BIND.focus = () => { _bf(); $$("[data-pstyle]").forEach(b => b.onclick = () => { S.settings.pomo.style = b.dataset.pstyle; persistSettings(); render.force = true; render(); }); };
+BIND.focus = () => { _bf(); $$("[data-pstyle]").forEach(b => b.onclick = () => { S.settings.pomo.style = b.dataset.pstyle; persistSettings(); render.force = true; render(); });
+  const gc = $("#gclear"); if (gc) gc.onclick = () => { if (confirm("Clear the 🥀 withered counter?")) { save(WK, []); render.force = true; render(); } }; };
 
 // zen overlay gets its own plant
 $("#zentime").insertAdjacentHTML("beforebegin", '<div class="plantbox zp" id="zenplant"></div>');
@@ -194,7 +203,13 @@ updMini = () => { _um(); const m = $("#minitimer"); if (plantOn() && m.style.dis
 const _nf = notify;
 notify = (t, b) => _nf(plantOn() ? "🌸 Your plant is fully grown!" : t, b);
 const _qu = queue;
-queue = op => { if (op.type === "pomodoro" && S.settings.pomo.style === "plant" && op.row) op.row.Note = "🌱 Plant"; return _qu(op); };
+queue = op => {
+  if (op.type === "pomodoro" && S.settings.pomo.style === "plant" && op.row) {
+    op.row.Note = "🌱 Plant";
+    const g = load(GK, []) || []; g.push(String(op.row.ID)); save(GK, g.slice(-500));
+  }
+  return _qu(op);
+};
 
 // giving up a growing plant (reset / skip / switch mode) withers it
 function wilt() {

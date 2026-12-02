@@ -935,14 +935,15 @@ function zen(on) {
 }
 $("#zenplay").onclick = () => T.toggle();
 $("#zenexit").onclick = () => zen(false);
+// ⌨ Timer keys are OFF on purpose: Space / R / S used to pause, reset or skip the session whenever a key was
+// pressed by accident (Space = page scroll, Ctrl+R = refresh, Ctrl+S = save…). Only the on-screen buttons
+// (mouse / touch) control the timer now. F = zen and Esc = leave zen stay, but never with Ctrl/Alt/⌘ or key-repeat.
 document.addEventListener("keydown", e => {
-  if (e.target.closest("input,textarea,select") || $("#modal").classList.contains("on")) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.target.closest("input,textarea,select,[contenteditable]") || $("#modal").classList.contains("on")) return;
   const onFocus = route() === "focus" || $("#zen").classList.contains("on");
   if (!onFocus) return;
-  if (e.code === "Space") { e.preventDefault(); T.toggle(); }
-  else if (e.key === "r" || e.key === "R") T.reset();
-  else if (e.key === "s" || e.key === "S") T.skip();
-  else if (e.key === "f" || e.key === "F") zen();
+  if (e.key === "f" || e.key === "F") zen();
   else if (e.key === "Escape") zen(false);
 });
 
