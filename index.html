@@ -2,282 +2,1082 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>UniHelp</title>
-<meta name="theme-color" content="#05070d">
-<meta name="color-scheme" content="dark">
-<meta name="description" content="UniHelp — university planner, reminders and Pomodoro focus timer. Works offline.">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Philosophy of Science A–Z | විද්‍යා දර්ශනය A–Z</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;600;700&family=Inter:wght@400;600;700&family=Fraunces:wght@600;700&display=swap" rel="stylesheet">
 <style>
-:root{
-  --bg:#0e1116;--bg2:#151a22;--card:#1a2029;--card2:#212835;--line:#2a3240;
-  --tx:#e8ecf2;--tx2:#9aa5b5;--tx3:#6b7687;
-  --acc:#7c8cff;--acc2:#5b6cf0;--ok:#3ecf8e;--warn:#f5b042;--bad:#ff5d6c;--tomato:#ff6b57;--break:#3ecfb8;
-  --r:16px;--r2:10px;--shadow:0 6px 24px rgba(0,0,0,.35);
-  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Sinhala","Iskoola Pota",sans-serif;
-}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 var(--font)}
-button,input,select,textarea{font:inherit;color:inherit}
-a{color:var(--acc)}
-.app{display:flex;min-height:100vh}
-/* sidebar (desktop) */
-.side{width:230px;flex:none;background:var(--bg2);border-right:1px solid var(--line);padding:18px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;padding:4px 10px 18px}
-.brand img{width:32px;height:32px;border-radius:9px}
-.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--r2);color:var(--tx2);text-decoration:none;font-weight:500}
-.nav a:hover{background:var(--card)}
-.nav a.on{background:var(--card2);color:var(--tx)}
-.nav .ic{width:22px;text-align:center;font-size:17px}
-.side .grow{flex:1}
-main{flex:1;min-width:0;padding:22px clamp(14px,3vw,36px) 110px;max-width:1180px;margin:0 auto;width:100%}
-.top{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
-.top h1{font-size:24px;margin:0;flex:1;letter-spacing:-.01em}
-.sync{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--tx2);background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:99px;cursor:pointer}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--tx3)}
-.dot.ok{background:var(--ok)}.dot.busy{background:var(--warn);animation:pulse 1s infinite}.dot.err{background:var(--bad)}.dot.off{background:var(--tx3)}
-@keyframes pulse{50%{opacity:.3}}
-.minitimer{display:none;align-items:center;gap:8px;background:var(--tomato);color:#fff;padding:6px 12px;border-radius:99px;font-weight:700;font-variant-numeric:tabular-nums;cursor:pointer;font-size:14px}
-.minitimer.brk{background:var(--break);color:#002a24}
-/* bottom nav (mobile) */
-.bnav{display:none;position:fixed;left:0;right:0;bottom:0;background:rgba(21,26,34,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:20}
-.bnav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--tx3);text-decoration:none;padding:4px 0}
-.bnav a .ic{font-size:20px}
-.bnav a.on{color:var(--tx)}
-@media (max-width:900px){.side{display:none}.bnav{display:flex}main{padding-top:14px}.top h1{font-size:21px}}
-/* layout */
-.grid{display:grid;gap:16px}
-.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
-.g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px}
-.card h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px;color:var(--tx2);font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:12.5px}
-.card h3 .sp{flex:1}
-.muted{color:var(--tx2)}.small{font-size:13px}.tiny{font-size:12px;color:var(--tx3)}
-.row{display:flex;align-items:center;gap:10px}
-.wrap{flex-wrap:wrap}
-.sp{flex:1}
-.item{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--line);align-items:flex-start}
-.item:first-of-type{border-top:0}
-.item .em{font-size:20px;width:30px;text-align:center;flex:none;line-height:1.3}
-.item .bd{flex:1;min-width:0}
-.item .tt{font-weight:600;overflow-wrap:anywhere}
-.item .mt{font-size:13px;color:var(--tx2);overflow-wrap:anywhere}
-.item .acts{display:flex;gap:6px;flex:none}
-.pill{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--card2);color:var(--tx2);white-space:nowrap}
-.pill.ok{background:rgba(62,207,142,.15);color:var(--ok)}.pill.warn{background:rgba(245,176,66,.15);color:var(--warn)}
-.pill.bad{background:rgba(255,93,108,.15);color:var(--bad)}.pill.acc{background:rgba(124,140,255,.15);color:var(--acc)}
-.btn{text-decoration:none;color:var(--tx);border:1px solid var(--line);background:var(--card2);padding:8px 14px;border-radius:var(--r2);cursor:pointer;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:6px;justify-content:center}
-.btn:hover{border-color:var(--tx3)}
-.btn.pri{background:var(--acc2);border-color:var(--acc2);color:#fff}
-.btn.tom{background:var(--tomato);border-color:var(--tomato);color:#fff}
-.btn.dan{color:var(--bad)}
-.btn.sm{padding:5px 9px;font-size:13px}
-.btn.ic{width:34px;height:34px;padding:0}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.chip{border:1px solid var(--line);background:transparent;padding:6px 13px;border-radius:99px;cursor:pointer;font-size:13.5px;color:var(--tx2)}
-.chip.on{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:600}
-input[type=text],input[type=search],input[type=date],input[type=time],input[type=number],input[type=url],input[type=password],select,textarea{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:10px 12px;outline:none;color-scheme:dark}
-input:focus,select:focus,textarea:focus{border-color:var(--acc)}
-textarea{min-height:80px;resize:vertical}
-label.f{display:block;margin-bottom:12px}
-label.f>span{display:block;font-size:12.5px;color:var(--tx2);margin-bottom:5px;font-weight:600}
-.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-.fgrid .full{grid-column:1/-1}
-.fab{position:fixed;right:22px;bottom:30px;width:56px;height:56px;border-radius:50%;background:var(--acc2);color:#fff;border:0;font-size:28px;box-shadow:var(--shadow);cursor:pointer;z-index:15}
-@media (max-width:900px){.fab{bottom:86px}}
-.empty{color:var(--tx3);text-align:center;padding:22px 8px;font-size:14px}
-.bar{height:8px;background:var(--card2);border-radius:99px;overflow:hidden}
-.bar>i{display:block;height:100%;background:var(--ok);border-radius:99px}
-.big{font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
-.countbox{min-width:58px;text-align:center;background:var(--card2);border-radius:12px;padding:6px 4px;flex:none}
-.countbox b{display:block;font-size:22px;line-height:1.1}
-.countbox span{font-size:10.5px;color:var(--tx2);text-transform:uppercase}
-.countbox.red{background:rgba(255,93,108,.18)}.countbox.red b{color:var(--bad)}
-.countbox.org{background:rgba(245,176,66,.15)}.countbox.org b{color:var(--warn)}
-.hero{background:linear-gradient(135deg,#252c5a,#1a2029 70%);border:1px solid #333c6e}
-/* modal */
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:50}
-.modal.on{display:flex}
-.sheet{background:var(--bg2);border:1px solid var(--line);width:100%;max-width:620px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px}
-@media (min-width:700px){.modal{align-items:center}.sheet{border-radius:20px}}
-.sheet h2{margin:0 0 16px;font-size:19px}
-.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 18px;border-radius:99px;font-weight:600;font-size:14px;z-index:60;opacity:0;transition:.25s;pointer-events:none}
-.toast.on{opacity:1}
-/* week timetable */
-.week{display:grid;grid-template-columns:repeat(7,minmax(130px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
-.wday h4{margin:0 0 8px;font-size:13px;color:var(--tx2);text-transform:uppercase;letter-spacing:.05em}
-.wday.today h4{color:var(--acc)}
-.slot{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:10px;padding:8px 10px;margin-bottom:8px;cursor:pointer;font-size:13px}
-.slot b{display:block;font-size:13.5px}
-/* calendar */
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.cal .hd{font-size:11px;color:var(--tx3);text-align:center;padding:4px 0;text-transform:uppercase}
-.cal .d{aspect-ratio:1/0.9;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:5px;cursor:pointer;font-size:13px;display:flex;flex-direction:column;min-height:44px}
-.cal .d.o{opacity:.35}.cal .d.t{border-color:var(--acc)}.cal .d.sel{background:var(--card2);border-color:var(--tx2)}
-.cal .dots{display:flex;gap:3px;flex-wrap:wrap;margin-top:auto}
-.cal .dots i{width:6px;height:6px;border-radius:50%;background:var(--acc)}
-.cal .dots i.ex{background:var(--bad)}.cal .dots i.dl{background:var(--warn)}
-/* ── FOCUS (Pomodoro) ── */
-.focuswrap{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px}
-@media (max-width:1000px){.focuswrap{grid-template-columns:1fr}}
-.timercard{display:flex;flex-direction:column;align-items:center;padding:26px 16px;background:radial-gradient(ellipse at top,rgba(255,107,87,.12),transparent 60%),var(--card)}
-.timercard.brk{background:radial-gradient(ellipse at top,rgba(62,207,184,.12),transparent 60%),var(--card)}
-.modes{display:flex;background:var(--bg2);border-radius:99px;padding:4px;gap:2px;margin-bottom:22px}
-.modes button{border:0;background:transparent;padding:8px 16px;border-radius:99px;cursor:pointer;color:var(--tx2);font-weight:600;font-size:13.5px}
-.modes button.on{background:var(--tomato);color:#fff}
-.timercard.brk .modes button.on{background:var(--break);color:#002a24}
-.ring{position:relative;width:min(300px,72vw);aspect-ratio:1}
-.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
-.ring .trk{stroke:var(--card2)}
-.ring .prog{stroke:var(--tomato);stroke-linecap:round;transition:stroke-dashoffset .3s linear}
-.timercard.brk .ring .prog{stroke:var(--break)}
-.ring .lbl{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.ring .time{font-size:clamp(48px,13vw,74px);font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.ring .sub{color:var(--tx2);font-size:14px;max-width:80%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tctl{display:flex;gap:14px;align-items:center;margin-top:22px}
-.tbig{width:76px;height:76px;border-radius:50%;border:0;background:var(--tomato);color:#fff;font-size:30px;cursor:pointer;box-shadow:0 8px 30px rgba(255,107,87,.35)}
-.timercard.brk .tbig{background:var(--break);color:#002a24;box-shadow:0 8px 30px rgba(62,207,184,.3)}
-.cycles{display:flex;gap:7px;margin-top:18px}
-.cycles i{width:10px;height:10px;border-radius:50%;background:var(--card2)}
-.cycles i.f{background:var(--tomato)}
-.bars7{display:flex;gap:8px;align-items:flex-end;height:110px;margin-top:6px}
-.bars7 .b{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
-.bars7 .b i{width:100%;max-width:34px;background:var(--tomato);border-radius:6px 6px 3px 3px;min-height:3px;opacity:.85}
-.bars7 .b span{font-size:11px;color:var(--tx3)}
-.zen{position:fixed;inset:0;background:#07090c;z-index:70;display:none;flex-direction:column;align-items:center;justify-content:center;gap:20px}
-.zen.on{display:flex}
-.zen .time{font-size:min(26vw,220px);font-weight:200;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
-.zen .sub{color:var(--tx3);font-size:18px}
-.zen .hint{position:absolute;bottom:24px;color:var(--tx3);font-size:13px}
-.kbd{font-size:11px;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:var(--tx3)}
-.switch{display:flex;align-items:center;justify-content:space-between;padding:8px 0;gap:12px}
-.switch input{width:20px;height:20px;accent-color:var(--acc2)}
-.tasklink{display:flex;gap:8px;width:100%;max-width:420px;margin-top:18px}
-.list-sel .item{cursor:pointer}
-.list-sel .item.on .tt{color:var(--tomato)}
-/* ═════ v5: mobile fixes + new components ═════ */
-html,body{overflow-x:hidden}
-.app{min-height:100vh;min-height:100dvh}
-.g2{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
-.g3{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
-.card,.item .bd{min-width:0}
-input,select,textarea{min-width:0;max-width:100%}
-.modal{height:100vh;height:100dvh}
-.sheet{max-height:92vh;max-height:92dvh;overscroll-behavior:contain}
-.sheet.wide{max-width:980px}
-.top h1{min-width:0}
-.scrollx{overflow-x:auto;-webkit-overflow-scrolling:touch}
-iframe.viewer{width:100%;height:72vh;height:72dvh;border:1px solid var(--line);border-radius:12px;background:#fff}
-.notice{background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:9px 14px;margin-bottom:14px;font-size:13.5px;color:var(--tx2)}
-/* tiles */
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
-.tile{display:flex;flex-direction:column;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;text-decoration:none;color:var(--tx);transition:transform .15s,border-color .15s;min-width:0}
-.tile:hover{transform:translateY(-2px);border-color:var(--tx3)}
-.tile span{font-size:12px;color:var(--tx2);font-weight:600}
-.tile b{font-size:28px;letter-spacing:-.02em;line-height:1.15}
-.tile i{font-style:normal;font-size:12px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tile.red{background:rgba(255,93,108,.12);border-color:rgba(255,93,108,.4)}.tile.red b{color:var(--bad)}
-.tile.green b{color:var(--ok)}.tile.tom b{color:var(--tomato)}
-/* colored calendar */
-.mcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.mcal .hd{font-size:11px;color:var(--tx3);text-align:center;padding:2px 0;text-transform:uppercase}
-.mcal .d{min-height:84px;border-radius:12px;padding:6px;border:1px solid var(--line);background:var(--card2);cursor:pointer;display:flex;flex-direction:column;gap:3px;overflow:hidden;min-width:0}
-.mcal .d .n{font-size:12.5px;font-weight:700;color:var(--tx2);width:22px;height:22px;display:flex;align-items:center;justify-content:center}
-.mcal .d.o{opacity:.35}
-.mcal .d.t .n{background:var(--acc2);color:#fff;border-radius:99px}
-.mcal .d.sel{outline:2px solid var(--tx);outline-offset:-1px}
-.mcal .d.k-exam{background:rgba(255,93,108,.2);border-color:rgba(255,93,108,.55)}
-.mcal .d.k-task{background:rgba(245,176,66,.16);border-color:rgba(245,176,66,.5)}
-.mcal .d.k-extra{background:rgba(62,207,142,.15);border-color:rgba(62,207,142,.45)}
-.mcal .d.k-note{background:rgba(167,139,250,.15);border-color:rgba(167,139,250,.45)}
-.mcal .d.k-lec{background:rgba(91,140,255,.12);border-color:rgba(91,140,255,.35)}
-.mcal .ev{font-size:10.5px;line-height:1.25;padding:2px 5px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
-.ev.exam{background:#ff5d6c}.ev.task{background:#f5b042;color:#2a1a00}.ev.lec{background:#5b8cff}.ev.extra{background:#3ecf8e;color:#00281a}.ev.note{background:#a78bfa}.ev.more{background:var(--card);color:var(--tx2)}
-.mcal .dots{display:none;gap:3px;flex-wrap:wrap;margin-top:auto}
-.dots i,.clegend i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--acc)}
-.dots i.exam,.clegend i.exam{background:#ff5d6c}.dots i.task,.clegend i.task{background:#f5b042}.dots i.extra,.clegend i.extra{background:#3ecf8e}.dots i.note,.clegend i.note{background:#a78bfa}.dots i.lec,.clegend i.lec{background:#5b8cff}
-.clegend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--tx2)}
-.clegend span{display:flex;align-items:center;gap:6px}
-/* dropzone */
-.dz{border:2px dashed var(--line);border-radius:14px;padding:18px;text-align:center;cursor:pointer;color:var(--tx2);margin-bottom:14px;transition:.15s;background:var(--bg2)}
-.dz.page{margin-bottom:14px;background:var(--card)}
-.dz:hover,.dz.over{border-color:var(--acc);background:rgba(124,140,255,.1);color:var(--tx)}
-.dz.busy{opacity:.7;pointer-events:none}
-.dz .dzs{margin-top:8px}
-/* charts */
-.legend{display:flex;flex-direction:column;gap:6px;min-width:150px;flex:1;font-size:13px}
-.legend div{display:flex;align-items:center;gap:8px}
-.legend i{width:10px;height:10px;border-radius:3px;flex:none}
-.insights{margin-top:14px;display:grid;gap:6px;font-size:13.5px;color:var(--tx2)}
-.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
-.kpis>div{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;min-width:0}
-.kpis b{display:block;font-size:22px;letter-spacing:-.02em}
-.kpis span{font-size:11.5px;color:var(--tx2)}
-.hm{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,1fr);gap:4px}
-.hm i{aspect-ratio:1;min-width:10px;border-radius:4px}
-@media (max-width:1000px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:700px){
-  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .mcal{gap:3px}.mcal .d{min-height:52px;padding:4px;border-radius:9px}.mcal .ev{display:none}.mcal .dots{display:flex}
-}
-@media (max-width:600px){
-  .fgrid{grid-template-columns:1fr}
-  input,select,textarea{font-size:16px}
-  .sheet{padding:16px 14px calc(18px + env(safe-area-inset-bottom));border-radius:18px 18px 0 0}
-  .item{gap:9px}.item .acts{flex-direction:column}
-  .top h1{font-size:20px}.sync{padding:5px 10px;font-size:12px}
-  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis b{font-size:19px}
-  .card{padding:13px}.big{font-size:28px}
-  .tctl{gap:10px}.modes button{padding:7px 11px;font-size:13px}
-  .week{grid-template-columns:repeat(7,150px)}
-  .toast{max-width:90vw;text-align:center;bottom:calc(92px + env(safe-area-inset-bottom))}
-}
-@media (max-width:900px){.fab{bottom:calc(78px + env(safe-area-inset-bottom))}main{padding-bottom:130px}}
-.thumb{width:58px;height:58px;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;flex:none;background:var(--card2)}
-.thumb.big{width:100%;height:auto;max-height:220px;object-fit:contain;cursor:default}
-.prevbox{margin-top:10px;display:grid;gap:8px;justify-items:start}
-@media (max-width:600px){.thumb{width:48px;height:48px}}
-.tile.wide{grid-column:span 2}
-.tile.wide .ap{font-size:26px}
-.hbars{display:grid;gap:7px;margin-top:10px}
-.hb{display:grid;grid-template-columns:minmax(70px,34%) 1fr 38px;gap:8px;align-items:center;font-size:12px}
-.hn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx2)}
-.hbar{height:8px;background:var(--card2);border-radius:99px;position:relative}
-.hbar i{display:block;height:100%;border-radius:99px}
-.hbar u{position:absolute;left:80%;top:-3px;bottom:-3px;width:2px;background:var(--tx3);opacity:.7;text-decoration:none}
-.tile .hb b{font-size:12px;line-height:1.2;text-align:right;font-variant-numeric:tabular-nums}
+:root{--bg:#faf8f4;--card:#fff;--ink:#1f2430;--mute:#667085;--line:#e6e1d8;--acc:#0f766e;--acc2:#b45309;--soft:#e6f4f1;--warn:#fff4e5;--exam:#eef2ff;--ok:#067647;--bad:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2027;--ink:#e8eaee;--mute:#9aa3b2;--line:#2c323c;--acc:#4fd1c5;--acc2:#f6ad55;--soft:#173532;--warn:#3a2d17;--exam:#222a4a;--ok:#47cd89;--bad:#f97066}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Inter,"Noto Sans Sinhala",system-ui,sans-serif}
+.si-text,[lang=si]{font-family:"Noto Sans Sinhala",Inter,sans-serif;line-height:1.85}
+header{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:10px 16px;flex-wrap:wrap}
+header h1{font:700 18px Fraunces,serif;margin:0;flex:1;min-width:180px}
+header h1 small{display:block;font:400 12px "Noto Sans Sinhala";color:var(--mute)}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--ink);padding:7px 12px;cursor:pointer;font:600 13px Inter,"Noto Sans Sinhala"}
+.seg button.on{background:var(--acc);color:#fff}
+#menuBtn{display:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:18px}
+.wrap{display:grid;grid-template-columns:270px 1fr;max-width:1200px;margin:auto}
+nav{padding:16px;border-right:1px solid var(--line);position:sticky;top:58px;align-self:start;max-height:calc(100vh - 58px);overflow:auto}
+nav a{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14px;cursor:pointer}
+nav a:hover{background:var(--soft)}nav a.on{background:var(--acc);color:#fff}
+nav .grp{font:600 11px Inter;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:14px 10px 4px}
+nav .done{margin-left:auto;color:var(--ok)}nav a.on .done{color:#fff}
+main{padding:24px 28px 80px;min-width:0}
+h2.t{font:700 30px/1.25 Fraunces,"Noto Sans Sinhala",serif;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:14px 0}
+.card h3{margin:0 0 8px;font-size:19px;color:var(--acc)}
+.card h4{margin:14px 0 4px}
+.lang{padding:2px 0}
+body.both .lang+.lang{border-top:1px dashed var(--line);margin-top:12px;padding-top:12px}
+body.en .lang.si,body.si .lang.en{display:none}
+.lang.si{font-family:"Noto Sans Sinhala",sans-serif;line-height:1.9}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:14.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}th{background:var(--soft)}
+.tag,.exam{background:var(--exam);border-radius:8px;font-size:13px}.tag{padding:1px 8px;margin-left:6px;font-weight:600}
+.exam{padding:8px 12px;margin:8px 0;border-left:4px solid #6366f1}
+.tip,.note,.warn{padding:8px 12px;border-radius:8px;margin:10px 0;font-size:14.5px}
+.tip{background:var(--soft);border-left:4px solid var(--acc)}.note{background:var(--warn);border-left:4px solid var(--acc2)}.warn{background:#fee4e2;color:#7a271a;border-left:4px solid var(--bad)}
+@media(prefers-color-scheme:dark){.warn{background:#3b1c19;color:#fda29b}}
+blockquote{margin:10px 0;padding:8px 14px;border-left:4px solid var(--acc);background:var(--soft);border-radius:0 8px 8px 0;font-style:italic}
+.arg{font-family:ui-monospace,Menlo,monospace;background:var(--soft);padding:10px 14px;border-radius:8px;margin:8px 0;font-size:14px}.arg hr{border:0;border-top:2px solid var(--ink);margin:4px 0;width:60%}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}.flow span{background:var(--soft);padding:4px 10px;border-radius:20px;font-size:13px;font-weight:600}
+td.ok{color:var(--ok);font-weight:600}td.bad{color:var(--bad);font-weight:600}
+.keys{background:linear-gradient(135deg,var(--soft),var(--card));border:1px solid var(--acc);border-radius:14px;padding:14px 20px;margin:20px 0}
+.keys h3{margin:0 0 6px}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:9px 16px;font:600 14px Inter,"Noto Sans Sinhala";cursor:pointer}
+.btn.alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.hero{background:linear-gradient(135deg,#0f766e,#164e63);color:#fff;border-radius:18px;padding:28px;margin-bottom:20px}
+.hero h2{font:700 32px Fraunces,serif;margin:0 0 6px}.hero p{margin:4px 0;opacity:.95}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}.tile:hover{border-color:var(--acc)}
+.tile b{display:block;margin:4px 0}.tile span{color:var(--mute);font-size:13px}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--acc2);width:0}
+input[type=search]{width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:15px}
+.fc{perspective:900px;max-width:560px;margin:16px auto;height:240px;cursor:pointer}
+.fc div{position:relative;width:100%;height:100%;transition:transform .5s;transform-style:preserve-3d}.fc.flip div{transform:rotateY(180deg)}
+.fc section{position:absolute;inset:0;backface-visibility:hidden;border-radius:16px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center}
+.fc section.back{transform:rotateY(180deg);background:var(--soft)}
+.opt{display:block;width:100%;text-align:left;padding:10px 14px;margin:6px 0;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
+.opt.right{border-color:var(--ok);background:#ecfdf3;color:#067647}.opt.wrong{border-color:var(--bad);background:#fef3f2;color:#b42318}
+details{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:8px 0;background:var(--card)}summary{cursor:pointer;font-weight:600}
+.small{font-size:13px;color:var(--mute)}
+@media(max-width:820px){.wrap{display:block}#menuBtn{display:block}nav{display:none;position:fixed;inset:58px 0 0 0;background:var(--bg);z-index:15;max-height:none;max-width:none}nav.open{display:block}main{padding:16px}h2.t{font-size:24px}}
 </style>
-<link rel="stylesheet" href="v6.css">
 </head>
-<body>
-<div class="app">
-  <aside class="side">
-    <div class="brand"><img src="icons/icon-192.png" alt="">UniHelp</div>
-    <nav class="nav" id="sidenav"></nav>
-    <div class="grow"></div>
-    <div class="tiny" style="padding:0 12px" id="sideinfo"></div>
-  </aside>
-  <main>
-    <div class="top">
-      <h1 id="title">Home</h1>
-      <div class="minitimer" id="minitimer" title="Open Focus"></div>
-      <div class="sync" id="syncbtn" title="Sync now"><span class="dot" id="syncdot"></span><span id="synctxt">Offline</span></div>
-    </div>
-    <div id="view"></div>
-  </main>
-</div>
-<nav class="bnav" id="bnav"></nav>
-<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
-<div class="zen" id="zen"><div class="sub" id="zenmode">Focus</div><div class="time" id="zentime">25:00</div><div class="sub" id="zentask"></div>
-  <div class="row"><button class="btn" id="zenplay">⏯ Start / Pause</button><button class="btn" id="zenexit">✕ Exit</button></div>
-  <div class="hint">🔒 Keys can't pause the timer · <span class="kbd">F</span> / <span class="kbd">Esc</span> exit</div></div>
-<div class="toast" id="toast"></div>
-<script src="app.js"></script>
-<script src="v6.js"></script>
-<script src="pip.js"></script>
-<script src="focus.js"></script>
-<script src="ai.js"></script>
+<body class="both">
+<header>
+<button id="menuBtn" aria-label="Menu">☰</button>
+<h1>Philosophy of Science A–Z<small>විද්‍යා දර්ශනය A–Z · IDC 1201 self-study</small></h1>
+<div class="seg" id="langSeg"><button data-l="en">English</button><button data-l="si">සිංහල</button><button data-l="both" class="on">Both / දෙකම</button></div>
+</header>
+<div class="wrap"><nav id="nav"></nav><main id="main"></main></div>
+<script>
+window.UNITS = [];
+UNITS.push({
+id:'science', icon:'🔬',
+title:['What is Science?','විද්‍යාව යනු කුමක්ද?'],
+sub:['Definitions, kinds of science, characteristics (CONPTT), assumptions and aims','නිර්වචන, විද්‍යා වර්ග, ලක්ෂණ (CONPTT), මූලික උපකල්පන සහ අරමුණු'],
+sections:[
+{h:['1.1 Meaning and definitions','1.1 අර්ථය සහ නිර්වචන'],
+en:`<p>The word <b>science</b> comes from the Latin <b><i>scientia</i></b>, meaning <b>knowledge</b>.</p>
+<ul>
+<li><b>Hornby:</b> knowledge about the structure and behaviour of the natural and physical world, based on facts that can be proved by experiments.</li>
+<li><b>Chambers:</b> scientific knowledge is <i>proven</i> knowledge.</li>
+<li><b>Simplest definition:</b> knowledge obtained by <b>observation and testing</b> of facts.</li>
+</ul>
+<p>All definitions agree: science is knowledge of the natural world <b>plus</b> our ability to <b>test</b> that knowledge to confirm or disconfirm it.</p>`,
+si:`<p><b>Science</b> යන වචනය ලතින් <b><i>scientia</i></b> යන පදයෙන් බිඳී එයි. එහි තේරුම <b>දැනුම</b> යන්නයි.</p>
+<ul>
+<li><b>හෝන්බි (Hornby):</b> අත්හදා බැලීම් මගින් ඔප්පු කළ හැකි කරුණු මත පදනම් වූ, ස්වභාවික හා භෞතික ලෝකයේ ව්‍යුහය සහ හැසිරීම පිළිබඳ දැනුම.</li>
+<li><b>චේම්බර්ස් (Chambers):</b> විද්‍යාත්මක දැනුම යනු <i>සනාථ කළ</i> දැනුමයි.</li>
+<li><b>සරලම නිර්වචනය:</b> කරුණු <b>නිරීක්ෂණය කිරීම සහ පරීක්ෂා කිරීම</b> මගින් ලබාගත් දැනුම.</li>
+</ul>
+<p>සියලු නිර්වචන එකඟ වන්නේ: විද්‍යාව යනු ස්වභාවික ලෝකය පිළිබඳ දැනුම <b>සහ</b> එම දැනුම තහවුරු කිරීමට හෝ ප්‍රතික්ෂේප කිරීමට එය <b>පරීක්ෂා කිරීමේ</b> හැකියාවයි.</p>`},
+{h:['1.2 Three conceptions of science','1.2 විද්‍යාව පිළිබඳ සංකල්ප තුන'],
+en:`<ol><li><b>Science as a body of knowledge</b> – the facts, laws and theories already discovered.</li>
+<li><b>Science as a method of acquiring knowledge</b> – the scientific method: observe, hypothesise, test.</li>
+<li><b>Science as an institution</b> – universities, journals, laboratories, scientific societies and peer review.</li></ol>`,
+si:`<ol><li><b>දැනුම් සමුදායක් ලෙස විද්‍යාව</b> – දැනටමත් සොයාගෙන ඇති කරුණු, නියම සහ න්‍යාය.</li>
+<li><b>දැනුම ලබාගැනීමේ ක්‍රමයක් ලෙස විද්‍යාව</b> – විද්‍යාත්මක ක්‍රමය: නිරීක්ෂණය, කල්පිත ගොඩනැගීම, පරීක්ෂාව.</li>
+<li><b>ආයතනයක් ලෙස විද්‍යාව</b> – විශ්වවිද්‍යාල, සඟරා, රසායනාගාර, විද්‍යාත්මක සංගම් සහ සම-විශේෂඥ සමාලෝචනය.</li></ol>`},
+{h:['1.3 The empirical nature of science','1.3 විද්‍යාවේ ආනුභවික (Empirical) ස්වභාවය'],
+en:`<p><b>Empirical</b> means “gained through experience” – based on observation or experiment. Science deals with the material, physical world: what can be experienced with the <b>five senses</b> (sight, touch, hearing, taste, smell). What cannot be perceived by the senses cannot be studied as science.</p>
+<p>Experiments and observation produce <b>empirical data</b>. An empirical science is either supported by the evidence of the senses (e.g. physics) or built out of elements of experience (e.g. psychology).</p>`,
+si:`<p><b>Empirical (ආනුභවික)</b> යනු “අත්දැකීමෙන් ලබාගත්” යන්නයි – නිරීක්ෂණ හෝ අත්හදා බැලීම් මත පදනම් වූ. විද්‍යාව ගනුදෙනු කරන්නේ ද්‍රව්‍යමය, භෞතික ලෝකය සමඟයි: එනම් <b>පංචේන්ද්‍රියයන්</b> (ඇස, සම, කන, දිව, නාසය) මගින් අත්විඳිය හැකි දේ සමඟයි. ඉන්ද්‍රියයන්ට ගෝචර නොවන දේ විද්‍යාව ලෙස අධ්‍යයනය කළ නොහැක.</p>
+<p>අත්හදා බැලීම් සහ නිරීක්ෂණ මගින් <b>ආනුභවික දත්ත</b> ලැබේ. ආනුභවික විද්‍යාවක් ඉන්ද්‍රිය සාක්ෂි මගින් සනාථ වේ (උදා: භෞතික විද්‍යාව) හෝ අත්දැකීම් අංග මගින් ගොඩනැගේ (උදා: මනෝවිද්‍යාව).</p>`},
+{h:['1.4 Kinds of science','1.4 විද්‍යා වර්ග'],
+en:`<table><tr><th>Type</th><th>Meaning</th><th>Examples</th></tr>
+<tr><td><b>Formal sciences</b></td><td>Use calculation and logical proof to check the validity of conclusions</td><td>Mathematics, logic, statistics, theoretical physics</td></tr>
+<tr><td><b>Empirical – Natural</b></td><td>Study natural phenomena through observation/experiment</td><td>Physics, chemistry, biology, geology, botany, zoology</td></tr>
+<tr><td><b>Empirical – Social</b></td><td>Study human behaviour and society</td><td>Psychology, economics, sociology</td></tr></table>
+<h4>Fundamental, Basic and Applied science <span class="tag">Exam Jan 2023</span></h4>
+<ul>
+<li><b>Fundamental science</b> – the core disciplines (physics, chemistry, biology, mathematics) that study the most basic laws and building blocks of nature. Other sciences are built on them.</li>
+<li><b>Basic (pure) science</b> – research driven by curiosity, done to <i>increase knowledge</i> without an immediate practical goal (e.g. studying how cells divide).</li>
+<li><b>Applied science</b> – uses the knowledge of basic science to <i>solve practical problems</i> (e.g. engineering, medicine, agriculture, IT – using cell-division knowledge to treat cancer).</li></ul>
+<p class="tip">Memory hook: Fundamental = <b>foundation</b>, Basic = <b>“why?”</b>, Applied = <b>“how can we use it?”</b></p>`,
+si:`<table><tr><th>වර්ගය</th><th>අර්ථය</th><th>උදාහරණ</th></tr>
+<tr><td><b>විධිමත් විද්‍යා (Formal)</b></td><td>නිගමනවල වලංගුභාවය පරීක්ෂා කිරීමට ගණනය කිරීම් හා තාර්කික සාධන භාවිත කරයි</td><td>ගණිතය, තර්ක ශාස්ත්‍රය, සංඛ්‍යාන විද්‍යාව, සෛද්ධාන්තික භෞතිකය</td></tr>
+<tr><td><b>ආනුභවික – ස්වභාවික</b></td><td>නිරීක්ෂණ/අත්හදා බැලීම් මගින් ස්වභාවික සංසිද්ධි අධ්‍යයනය</td><td>භෞතිකය, රසායනය, ජීව විද්‍යාව, භූ විද්‍යාව</td></tr>
+<tr><td><b>ආනුභවික – සමාජ</b></td><td>මිනිස් හැසිරීම සහ සමාජය අධ්‍යයනය</td><td>මනෝවිද්‍යාව, ආර්ථික විද්‍යාව, සමාජ විද්‍යාව</td></tr></table>
+<h4>මූලික (Fundamental), මූලාශ්‍ර/ශුද්ධ (Basic) සහ ව්‍යවහාරික (Applied) විද්‍යාව <span class="tag">විභාග 2023 ජන</span></h4>
+<ul>
+<li><b>Fundamental science</b> – ස්වභාවධර්මයේ මූලිකම නියම සහ සංඝටක අධ්‍යයනය කරන හරයාත්මක විෂයයන් (භෞතිකය, රසායනය, ජීව විද්‍යාව, ගණිතය). අනෙක් විද්‍යා ගොඩනැගෙන්නේ මේවා මතයි.</li>
+<li><b>Basic (ශුද්ධ) science</b> – ක්ෂණික ප්‍රායෝගික අරමුණක් නොමැතිව, <i>දැනුම වැඩිකර ගැනීමට</i> කුතුහලයෙන් කරන පර්යේෂණ (උදා: සෛල විභජනය වන ආකාරය අධ්‍යයනය).</li>
+<li><b>Applied (ව්‍යවහාරික) science</b> – ශුද්ධ විද්‍යාවේ දැනුම <i>ප්‍රායෝගික ගැටලු විසඳීමට</i> යොදා ගැනීම (උදා: ඉංජිනේරු, වෛද්‍ය, කෘෂිකර්ම, තොරතුරු තාක්ෂණය).</li></ul>
+<p class="tip">මතක තබා ගැනීමට: Fundamental = <b>අත්තිවාරම</b>, Basic = <b>“ඇයි?”</b>, Applied = <b>“මෙය භාවිත කරන්නේ කෙසේද?”</b></p>`},
+{h:['1.5 Characteristics of science – “CONPTT”','1.5 විද්‍යාවේ ලක්ෂණ – “CONPTT”'],
+en:`<p class="exam">Exam Nov 2023 Q1(b): “Describe the characteristics of science as given by the acronym CONPTT” (40 marks)</p>
+<ol class="acro">
+<li><b>C – Concreteness:</b> science deals with concrete, specific, perceptible aspects of reality (rocks, trees, the family, society, man). Spirits, ghosts, angels, magic etc. cannot be studied empirically, so they are not science.</li>
+<li><b>O – Objectivity:</b> science seeks knowledge of <i>facts</i>. What science says does not depend on one’s beliefs, religion or political affiliation – scientific knowledge is <b>impersonal</b>.</li>
+<li><b>N – Neutrality:</b> science is value-neutral; its results are not coloured by emotion, culture, nationality or other “affective” dimensions of the investigator.</li>
+<li><b>P – Publicity:</b> methods and conclusions are open to <b>public scrutiny</b>. Anyone, anywhere in the world, can follow the same published procedure and arrive at the same result (America, Europe or Asia – same result).</li>
+<li><b>T – Testability:</b> claims must be testable by observation/experiment, and a model must make predictions that could force us to revise or abandon it.</li>
+<li><b>T – Tentativeness:</b> scientific truths are provisional – retained as <i>tentative</i> truth because future observation may invalidate them.</li></ol>
+<p class="note">The lecture notes describe each idea (concrete reality, impersonal facts, public scrutiny, testing, tentative truth). The letter “N” is given here as Neutrality; confirm the exact wording your lecturer used.</p>`,
+si:`<p class="exam">විභාග 2023 නොවැ. ප්‍ර.1(b): “CONPTT යන කෙටි යෙදුමෙන් දැක්වෙන විද්‍යාවේ ලක්ෂණ විස්තර කරන්න” (ලකුණු 40)</p>
+<ol class="acro">
+<li><b>C – මූර්තභාවය (Concreteness):</b> විද්‍යාව යථාර්ථයේ මූර්ත, නිශ්චිත, ගෝචර අංශ (ගල්, ගස්, පවුල, සමාජය, මිනිසා) සමඟ ගනුදෙනු කරයි. ආත්ම, හොල්මන්, දේවදූතයන්, මායාව ආදිය ආනුභවිකව අධ්‍යයනය කළ නොහැකි බැවින් ඒවා විද්‍යාව නොවේ.</li>
+<li><b>O – වාස්තවිකත්වය (Objectivity):</b> විද්‍යාව <i>කරුණු</i> පිළිබඳ දැනුම සොයයි. විද්‍යාව පවසන දේ කෙනෙකුගේ විශ්වාස, ආගම හෝ දේශපාලන පක්ෂය මත රඳා නොපවතී – විද්‍යාත්මක දැනුම <b>පුද්ගලබද්ධ නොවේ</b>.</li>
+<li><b>N – මධ්‍යස්ථභාවය (Neutrality):</b> විද්‍යාව වටිනාකම් වලින් නිදහස් ය; පර්යේෂකයාගේ හැඟීම්, සංස්කෘතිය, ජාතිය වැනි දේ ප්‍රතිඵලවලට බලපාන්නේ නැත.</li>
+<li><b>P – ප්‍රසිද්ධභාවය (Publicity):</b> ක්‍රම සහ නිගමන <b>මහජන පරීක්ෂාවට</b> විවෘත ය. ලෝකයේ ඕනෑම තැනක ඕනෑම අයෙකුට ප්‍රකාශිත ක්‍රියාපටිපාටියම අනුගමනය කර එකම ප්‍රතිඵලය ලබාගත හැක.</li>
+<li><b>T – පරීක්ෂණීයතාව (Testability):</b> ප්‍රකාශ නිරීක්ෂණ/අත්හදා බැලීම් මගින් පරීක්ෂා කළ හැකි විය යුතුය; ආකෘතියක් එය සංශෝධනය හෝ අත්හැරීමට බල කළ හැකි පුරෝකථන ඉදිරිපත් කළ යුතුය.</li>
+<li><b>T – තාවකාලිකත්වය (Tentativeness):</b> විද්‍යාත්මක සත්‍ය තාවකාලික ය – අනාගත නිරීක්ෂණ මගින් අවලංගු විය හැකි බැවින් ඒවා <i>තාවකාලික</i> සත්‍ය ලෙස රඳවා ගනී.</li></ol>
+<p class="note">දේශන සටහන් එක් එක් අදහස (මූර්ත යථාර්ථය, පුද්ගලබද්ධ නොවන කරුණු, මහජන පරීක්ෂාව, පරීක්ෂාව, තාවකාලික සත්‍යය) විස්තර කරයි. “N” අකුර මෙහි Neutrality ලෙස දී ඇත; ඔබේ කථිකාචාර්යවරයා භාවිත කළ නිවැරදි වචනය තහවුරු කරගන්න.</p>`},
+{h:['1.6 Basic assumptions of science','1.6 විද්‍යාවේ මූලික උපකල්පන'],
+en:`<ol><li><b>Uniformity of nature</b> – nature operates uniformly in time and space; there is regularity, pattern and structure (e.g. rainy and dry seasons are not random).</li>
+<li><b>Reality of the physical world</b> – the physical universe exists apart from our experience, and we can learn about it by observing it.</li>
+<li><b>Nothing is unnatural</b> – whatever occurs in nature is natural and obeys some natural law.</li>
+<li><b>Fallibility</b> – what we know could be wrong, so we should test it.</li>
+<li><b>Prediction from experience</b> – past observation lets us predict (seasons will come again).</li>
+<li><b>Knowledge is power</b> (Francis Bacon) – knowing nature gives mastery over it; knowing more is better than knowing less. That is why we have schools and universities.</li></ol>`,
+si:`<ol><li><b>ස්වභාවධර්මයේ ඒකාකාරිත්වය</b> – ස්වභාවධර්මය කාලය සහ අවකාශය පුරා ඒකාකාරව ක්‍රියා කරයි; රටාවක් හා ව්‍යුහයක් ඇත (උදා: වැසි හා නියං සෘතු අහඹු නොවේ).</li>
+<li><b>භෞතික ලෝකයේ යථාර්ථය</b> – භෞතික විශ්වය අපගේ අත්දැකීමෙන් වෙන්ව පවතින අතර එය නිරීක්ෂණයෙන් අපට ඉගෙන ගත හැක.</li>
+<li><b>අස්වාභාවික දෙයක් නැත</b> – ස්වභාවධර්මයේ සිදුවන ඕනෑම දෙයක් ස්වාභාවික වන අතර යම් ස්වභාව නියමයකට අවනත වේ.</li>
+<li><b>වැරදිය හැකි බව</b> – අප දන්නා දේ වැරදි විය හැකි බැවින් එය පරීක්ෂා කළ යුතුය.</li>
+<li><b>අත්දැකීමෙන් පුරෝකථනය</b> – අතීත නිරීක්ෂණ මගින් අනාගතය පුරෝකථනය කළ හැක (සෘතු නැවත පැමිණේ).</li>
+<li><b>දැනුම බලයයි</b> (ෆ්‍රැන්සිස් බේකන්) – ස්වභාවධර්මය දැනගැනීම එය කෙරෙහි ප්‍රගුණත්වයක් දෙයි. ඒ නිසා පාසල් හා විශ්වවිද්‍යාල පවතී.</li></ol>`},
+{h:['1.7 Aims of science – E P D C D','1.7 විද්‍යාවේ අරමුණු – E P D C D'],
+en:`<p>“The desire to comprehend and in most cases alter the many complexities of the universe encapsulates the aims of science.” <span class="tag">Exam 2023, 2025</span></p>
+<ol class="acro"><li><b>Explain</b> – how the world, events and objects originate, develop and function.</li>
+<li><b>Predict</b> – the future: meteorologists predict weather; medical science predicts disease outbreaks.</li>
+<li><b>Discover</b> – the principles of nature (gravitation, relativity, quantum mechanics).</li>
+<li><b>Control</b> – the behaviour of objects and phenomena in nature (e.g. controlling disease, floods).</li>
+<li><b>Develop</b> – help the growth and development of people and society through applying scientific knowledge.</li></ol>
+<p class="tip">Memory: <b>“Every Person Deserves Clean Drinking-water”</b> → Explain, Predict, Discover, Control, Develop.</p>`,
+si:`<p>“විශ්වයේ බොහෝ සංකීර්ණතා අවබෝධ කර ගැනීමට සහ බොහෝ විට ඒවා වෙනස් කිරීමට ඇති ආශාව විද්‍යාවේ අරමුණු සාරාංශ කරයි.” <span class="tag">විභාග 2023, 2025</span></p>
+<ol class="acro"><li><b>පැහැදිලි කිරීම (Explain)</b> – ලෝකය, සිදුවීම් සහ වස්තූන් ආරම්භ වන, වර්ධනය වන හා ක්‍රියා කරන ආකාරය.</li>
+<li><b>පුරෝකථනය (Predict)</b> – අනාගතය: කාලගුණ විද්‍යාඥයන් කාලගුණය ද, වෛද්‍ය විද්‍යාව රෝග පැතිරීම් ද පුරෝකථනය කරයි.</li>
+<li><b>සොයාගැනීම (Discover)</b> – ස්වභාවධර්මයේ මූලධර්ම (ගුරුත්වාකර්ෂණය, සාපේක්ෂතාව, ක්වොන්ටම් යාන්ත්‍ර විද්‍යාව).</li>
+<li><b>පාලනය (Control)</b> – ස්වභාවධර්මයේ වස්තූන් හා සංසිද්ධිවල හැසිරීම පාලනය (උදා: රෝග, ගංවතුර පාලනය).</li>
+<li><b>සංවර්ධනය (Develop)</b> – විද්‍යාත්මක දැනුම යෙදීම මගින් මිනිසුන්ගේ සහ සමාජයේ වර්ධනයට උපකාර කිරීම.</li></ol>
+<p class="tip">මතක තබා ගැනීමට: <b>E-P-D-C-D</b> → පැහැදිලි කිරීම, පුරෝකථනය, සොයාගැනීම, පාලනය, සංවර්ධනය.</p>`}
+],
+keys:[['Science = scientia = knowledge, gained by observation and testing.','Formal vs empirical (natural & social) sciences.','CONPTT: Concreteness, Objectivity, Neutrality, Publicity, Testability, Tentativeness.','Aims: Explain, Predict, Discover, Control, Develop.'],
+['විද්‍යාව = scientia = දැනුම; නිරීක්ෂණය හා පරීක්ෂාවෙන් ලැබේ.','විධිමත් සහ ආනුභවික (ස්වභාවික හා සමාජ) විද්‍යා.','CONPTT: මූර්තභාවය, වාස්තවිකත්වය, මධ්‍යස්ථභාවය, ප්‍රසිද්ධභාවය, පරීක්ෂණීයතාව, තාවකාලිකත්වය.','අරමුණු: පැහැදිලි කිරීම, පුරෝකථනය, සොයාගැනීම, පාලනය, සංවර්ධනය.']]
+});
+
+UNITS.push({
+id:'nature', icon:'🧪',
+title:['Nature of Science & the Scientific Method','විද්‍යාවේ ස්වභාවය සහ විද්‍යාත්මක ක්‍රමය'],
+sub:['Hypotheses, hallmarks of science, theories, peer review, consensus and myths about science','කල්පිත, විද්‍යාවේ සලකුණු, න්‍යාය, සම-සමාලෝචනය, එකඟතාව සහ විද්‍යාව පිළිබඳ මිථ්‍යා'],
+sections:[
+{h:['2.1 Truth vs proof, belief vs evidence','2.1 සත්‍යය සහ සාධනය, විශ්වාසය සහ සාක්ෂි'],
+en:`<p>The lecture opens with three pairs: <b>Truth – Proof</b>, <b>Belief – Evidence</b>, <b>Debate – Consensus</b>. Science does not run on belief (“I believe…”). The key question is always: <b>“Based on what? – Evidence.”</b></p>`,
+si:`<p>දේශනය ආරම්භ වන්නේ යුගල තුනකිනි: <b>සත්‍යය – සාධනය</b>, <b>විශ්වාසය – සාක්ෂි</b>, <b>විවාදය – එකඟතාව</b>. විද්‍යාව ක්‍රියාත්මක වන්නේ විශ්වාසය (“මම විශ්වාස කරනවා…”) මත නොවේ. ප්‍රධාන ප්‍රශ්නය සැමවිටම: <b>“කුමක් මත පදනම්ව? – සාක්ෂි.”</b></p>`},
+{h:['2.2 The scientific method','2.2 විද්‍යාත්මක ක්‍රමය'],
+en:`<p>The scientific method is based on <b>proposing and testing hypotheses</b>. A <b>hypothesis</b> is an educated guess – a tentative explanation that can be tested.</p>
+<div class="flow"><span>Observe</span>→<span>Question</span>→<span>Hypothesis</span>→<span>Predict</span>→<span>Test / Experiment</span>→<span>Analyse</span>→<span>Peer review & publish</span>→<span>Consensus</span></div>
+<p>If predictions fail, the hypothesis is revised or rejected and the cycle repeats.</p>`,
+si:`<p>විද්‍යාත්මක ක්‍රමය පදනම් වන්නේ <b>කල්පිත යෝජනා කිරීම සහ පරීක්ෂා කිරීම</b> මතයි. <b>කල්පිතය (Hypothesis)</b> යනු දැනුමෙන් යුත් අනුමානයකි – පරීක්ෂා කළ හැකි තාවකාලික පැහැදිලි කිරීමකි.</p>
+<div class="flow"><span>නිරීක්ෂණය</span>→<span>ප්‍රශ්නය</span>→<span>කල්පිතය</span>→<span>පුරෝකථනය</span>→<span>පරීක්ෂාව</span>→<span>විශ්ලේෂණය</span>→<span>සම-සමාලෝචනය සහ ප්‍රකාශනය</span>→<span>එකඟතාව</span></div>
+<p>පුරෝකථන අසාර්ථක වුවහොත් කල්පිතය සංශෝධනය හෝ ප්‍රතික්ෂේප කර චක්‍රය නැවත සිදුවේ.</p>`},
+{h:['2.3 Three hallmarks of science','2.3 විද්‍යාවේ සලකුණු තුන'],
+en:`<ol><li><b>Natural causes only</b> – modern science seeks explanations that rely solely on natural causes. A scientific model cannot include divine intervention or supernatural explanations.</li>
+<li><b>Simplest model first</b> – start with the simplest possible model, then predict, test and refine. (Simplicity = <b>Occam’s razor</b>.)</li>
+<li><b>Testable predictions</b> – a scientific model must make testable predictions that would force us to revise or abandon it if they disagree with observations.</li></ol>
+<p class="warn">“No other explanation” does NOT prove anything!</p>`,
+si:`<ol><li><b>ස්වාභාවික හේතු පමණි</b> – නූතන විද්‍යාව ස්වාභාවික හේතු මත පමණක් රඳා පවතින පැහැදිලි කිරීම් සොයයි. විද්‍යාත්මක ආකෘතියකට දිව්‍යමය මැදිහත්වීම් හෝ අද්භූත පැහැදිලි කිරීම් ඇතුළත් කළ නොහැක.</li>
+<li><b>සරලම ආකෘතිය මුලින්</b> – හැකි සරලම ආකෘතියෙන් ආරම්භ කර, පුරෝකථනය, පරීක්ෂාව සහ පිරිපහදු කිරීම කරන්න. (සරලත්වය = <b>ඔකම්ගේ දැළිපිහිය – Occam’s razor</b>.)</li>
+<li><b>පරීක්ෂා කළ හැකි පුරෝකථන</b> – නිරීක්ෂණ සමඟ නොගැලපේ නම් ආකෘතිය සංශෝධනය කිරීමට හෝ අත්හැරීමට බල කරන පරීක්ෂා කළ හැකි පුරෝකථන විද්‍යාත්මක ආකෘතියක් ඉදිරිපත් කළ යුතුය.</li></ol>
+<p class="warn">“වෙනත් පැහැදිලි කිරීමක් නැත” යන්නෙන් කිසිවක් සනාථ නොවේ!</p>`},
+{h:['2.4 What is a scientific theory?','2.4 විද්‍යාත්මක න්‍යායක් යනු කුමක්ද?'],
+en:`<p>In everyday life “theory” means a guess. In science a theory is <b>NOT just a good idea</b>. A scientific theory:</p>
+<ul><li>explains a <b>wide variety</b> of observations with a <b>few simple principles</b>;</li>
+<li>is supported by a <b>large, compelling body of evidence</b>;</li>
+<li>has <b>not failed any crucial test</b> of its validity;</li>
+<li>remains open to modification as new data arrive.</li></ul>
+<p>Example: Darwin’s theory of evolution by natural selection is accepted by the overwhelming majority of scientists – it is the only scientifically supported explanation for the diversity of life.</p>`,
+si:`<p>එදිනෙදා ජීවිතයේ “න්‍යාය” යනු අනුමානයකි. විද්‍යාවේදී න්‍යායක් <b>හුදෙක් හොඳ අදහසක් නොවේ</b>. විද්‍යාත්මක න්‍යායක්:</p>
+<ul><li><b>සරල මූලධර්ම කිහිපයක්</b> මගින් <b>විවිධ</b> නිරීක්ෂණ රාශියක් පැහැදිලි කරයි;</li>
+<li><b>විශාල, ඒත්තු ගැන්වෙන සාක්ෂි සමුදායකින්</b> සනාථ වේ;</li>
+<li>එහි වලංගුභාවය පිළිබඳ <b>කිසිදු තීරණාත්මක පරීක්ෂණයකින් අසමත් වී නැත</b>;</li>
+<li>නව දත්ත ලැබෙන විට වෙනස් කිරීමට විවෘතව පවතී.</li></ul>
+<p>උදා: ස්වාභාවික වරණය මගින් පරිණාමය පිළිබඳ ඩාවින්ගේ න්‍යාය අතිමහත් බහුතරයක් විද්‍යාඥයන් පිළිගනී.</p>`},
+{h:['2.5 Carl Sagan’s “Baloney detection kit”','2.5 “බොරු හඳුනාගැනීමේ කට්ටලය” (Baloney detection kit)'],
+en:`<ol><li>How reliable is the source of the claim?</li><li>Does the source make similar claims?</li><li>Have the claims been verified by somebody else?</li><li>Does this fit with the way the world works?</li><li>Has anyone tried to disprove the claim?</li><li>Where does the preponderance of evidence point?</li><li>Is the claimant playing by the rules of science?</li><li>Is the claimant providing positive evidence?</li><li>Does the new theory account for as many phenomena as the old theory?</li><li>Are personal beliefs driving the claim?</li></ol>`,
+si:`<ol><li>ප්‍රකාශයේ මූලාශ්‍රය කොතරම් විශ්වසනීයද?</li><li>එම මූලාශ්‍රය මෙවැනි වෙනත් ප්‍රකාශ කරනවාද?</li><li>වෙනත් අයෙකු විසින් ප්‍රකාශ තහවුරු කර තිබේද?</li><li>ලෝකය ක්‍රියා කරන ආකාරයට මෙය ගැලපේද?</li><li>කිසිවෙක් එම ප්‍රකාශය වැරදි බව ඔප්පු කිරීමට උත්සාහ කර තිබේද?</li><li>සාක්ෂිවල බහුතරය යොමු වන්නේ කොතැනටද?</li><li>ප්‍රකාශකයා විද්‍යාවේ නීති අනුව ක්‍රියා කරනවාද?</li><li>ප්‍රකාශකයා ධනාත්මක සාක්ෂි සපයනවාද?</li><li>නව න්‍යාය පැරණි න්‍යාය තරම්ම සංසිද්ධි පැහැදිලි කරනවාද?</li><li>පුද්ගලික විශ්වාස ප්‍රකාශය මෙහෙයවනවාද?</li></ol>`},
+{h:['2.6 Peer review and scientific consensus','2.6 සම-සමාලෝචනය සහ විද්‍යාත්මක එකඟතාව'],
+en:`<p><b>Science is NOT a democracy</b> – although the media often treat it as one.</p>
+<ul><li><b>Peer review:</b> 2–3 other scientists not involved in the study read the paper and check it for obvious errors.</li>
+<li><b>After publication:</b> the whole scientific community can try to reproduce the results; open debate follows.</li>
+<li><b>Consensus:</b> if the idea survives open debate it becomes scientific consensus. Consensus does <b>not</b> mean 100% agree – only the <b>vast majority of experts</b>.</li></ul>
+<p>Example from the notes: about 400 scientists disagreed that humans cause global warming, but only ~10 of them were climate experts, while ~3,000 climate scientists agreed. National academies worldwide (NASA, Royal Society, Chinese Academy of Sciences, Indian National Science Academy…) endorse the consensus.</p>`,
+si:`<p><b>විද්‍යාව ප්‍රජාතන්ත්‍රවාදයක් නොවේ</b> – මාධ්‍ය බොහෝ විට එය එසේ සැලකුවද.</p>
+<ul><li><b>සම-සමාලෝචනය (Peer review):</b> අධ්‍යයනයට සම්බන්ධ නොවූ වෙනත් විද්‍යාඥයන් 2–3 දෙනෙක් පත්‍රිකාව කියවා පැහැදිලි දෝෂ පරීක්ෂා කරයි.</li>
+<li><b>ප්‍රකාශනයෙන් පසු:</b> සමස්ත විද්‍යා ප්‍රජාවටම ප්‍රතිඵල නැවත ලබාගැනීමට උත්සාහ කළ හැක; විවෘත විවාදයක් ඇතිවේ.</li>
+<li><b>එකඟතාව (Consensus):</b> අදහස විවෘත විවාදයෙන් නොනැසී පවතී නම් එය විද්‍යාත්මක එකඟතාවක් වේ. එකඟතාව යනු 100% එකඟ වීම <b>නොවේ</b> – <b>විශේෂඥයන්ගේ අතිමහත් බහුතරය</b> එකඟ වීමයි.</li></ul>
+<p>සටහන්වල උදාහරණය: මිනිසා ගෝලීය උණුසුමට හේතු වන බවට විද්‍යාඥයන් 400ක් පමණ විරුද්ධ වූ නමුත් ඔවුන්ගෙන් ~10 දෙනෙක් පමණක් දේශගුණ විශේෂඥයන් වූ අතර දේශගුණ විද්‍යාඥයන් ~3,000ක් එකඟ විය.</p>`},
+{h:['2.7 Probabilities, anecdotes and suggestion','2.7 සම්භාවිතා, පුද්ගලික කතා සහ යෝජනා බලය'],
+en:`<ul><li><b>Science is about probabilities, not certainties.</b> Hypothesis: “Smoking causes lung cancer.” Reality: smoking <i>dramatically increases the chances</i> of lung cancer.</li>
+<li><b>Anecdotes vs studies:</b> “My grandmother smoked for 60 years and lived to 75” is anecdotal. A scientific study monitors 1,000 smokers and non-smokers for 20 years and compares rates.</li>
+<li><b>Power of suggestion:</b> claims such as “vaccines cause autism” spread easily, yet studies have shown <b>no cause-and-effect relationship</b> between vaccines and autism.</li></ul>`,
+si:`<ul><li><b>විද්‍යාව සම්භාවිතා පිළිබඳව මිස නිශ්චිතතා පිළිබඳව නොවේ.</b> කල්පිතය: “දුම්පානය පෙනහළු පිළිකාවට හේතු වේ.” යථාර්ථය: දුම්පානය පෙනහළු පිළිකා <i>ඇතිවීමේ අවදානම විශාල ලෙස වැඩි කරයි</i>.</li>
+<li><b>පුද්ගලික කතා (Anecdotes) සහ අධ්‍යයන:</b> “මගේ ආච්චි අවුරුදු 60ක් දුම් බිව්වා, 75 දක්වා ජීවත් වුණා” යනු පුද්ගලික කතාවකි. විද්‍යාත්මක අධ්‍යයනයක් දුම් බොන සහ නොබොන 1,000 දෙනෙකු වසර 20ක් නිරීක්ෂණය කර අනුපාත සංසන්දනය කරයි.</li>
+<li><b>යෝජනා බලය:</b> “එන්නත් ඔටිසම් ඇති කරයි” වැනි ප්‍රකාශ පහසුවෙන් පැතිරේ, නමුත් එන්නත් හා ඔටිසම් අතර <b>හේතු-ඵල සම්බන්ධයක් නොමැති බව</b> අධ්‍යයන පෙන්වා ඇත.</li></ul>`},
+{h:['2.8 Common misconceptions about science','2.8 විද්‍යාව පිළිබඳ පොදු වැරදි මත'],
+en:`<p class="exam">Exam Jan 2023 Q1(b): Clarify these statements (4 × 15 marks)</p>
+<table><tr><th>Misconception</th><th>Correction</th></tr>
+<tr><td>Science is purely analytical and does not involve creativity.</td><td>Creativity is needed at every step – inventing hypotheses, designing experiments, interpreting data (Kekulé dreamt of a snake biting its tail → benzene ring).</td></tr>
+<tr><td>Scientific ideas are absolute and unchanging.</td><td>Scientific knowledge is <b>tentative</b>; ideas are revised when new evidence appears (Newton’s gravity → Einstein’s relativity).</td></tr>
+<tr><td>Science proves ideas.</td><td>Science <b>accepts or rejects</b> ideas based on evidence; it never proves with absolute certainty. Evidence supports, it does not prove.</td></tr>
+<tr><td>Scientists are completely objective.</td><td>Scientists are human and can be biased (theory-laden observation). Objectivity is achieved by the <b>community</b> – peer review, replication and open debate.</td></tr></table>`,
+si:`<p class="exam">විභාග 2023 ජන. ප්‍ර.1(b): මෙම ප්‍රකාශ පැහැදිලි කරන්න (ලකුණු 4 × 15)</p>
+<table><tr><th>වැරදි මතය</th><th>නිවැරදි කිරීම</th></tr>
+<tr><td>විද්‍යාව සම්පූර්ණයෙන්ම විශ්ලේෂණාත්මක වන අතර නිර්මාණශීලීත්වය අවශ්‍ය නොවේ.</td><td>සෑම පියවරකදීම නිර්මාණශීලීත්වය අවශ්‍යයි – කල්පිත නිර්මාණය, අත්හදා බැලීම් සැලසුම් කිරීම, දත්ත අර්ථකථනය (කෙකුලේ තම වලිගය ගිලින සර්පයෙකු සිහින දැක බෙන්සීන් වළල්ල සොයා ගත්තේය).</td></tr>
+<tr><td>විද්‍යාත්මක අදහස් නිරපේක්ෂ සහ නොවෙනස් වේ.</td><td>විද්‍යාත්මක දැනුම <b>තාවකාලික</b> ය; නව සාක්ෂි ලැබෙන විට අදහස් සංශෝධනය වේ (නිව්ටන්ගේ ගුරුත්වය → අයින්ස්ටයින්ගේ සාපේක්ෂතාව).</td></tr>
+<tr><td>විද්‍යාව අදහස් ඔප්පු කරයි.</td><td>විද්‍යාව සාක්ෂි මත අදහස් <b>පිළිගනී හෝ ප්‍රතික්ෂේප කරයි</b>; එය කිසිවිටෙක නිරපේක්ෂ නිශ්චිතතාවයෙන් ඔප්පු නොකරයි.</td></tr>
+<tr><td>විද්‍යාඥයන් සම්පූර්ණයෙන්ම වාස්තවික වේ.</td><td>විද්‍යාඥයන් මිනිසුන් වන අතර පක්ෂග්‍රාහී විය හැක. වාස්තවිකත්වය ලබාගන්නේ <b>ප්‍රජාව</b> මගිනි – සම-සමාලෝචනය, නැවත සිදු කිරීම සහ විවෘත විවාදය.</td></tr></table>`}
+],
+keys:[['Hypothesis = educated, testable guess.','Hallmarks: natural causes, simplest model (Occam), testable predictions.','Theory = broad explanation backed by strong evidence, not a mere guess.','Peer review → replication → consensus (vast majority, not 100%).','Science deals in probabilities; anecdotes are not studies.'],
+['කල්පිතය = පරීක්ෂා කළ හැකි, දැනුමෙන් යුත් අනුමානය.','සලකුණු: ස්වාභාවික හේතු, සරලම ආකෘතිය (ඔකම්), පරීක්ෂා කළ හැකි පුරෝකථන.','න්‍යාය = ශක්තිමත් සාක්ෂි සහිත පුළුල් පැහැදිලි කිරීමකි.','සම-සමාලෝචනය → නැවත සිදු කිරීම → එකඟතාව (බහුතරය, 100% නොවේ).','විද්‍යාව සම්භාවිතා සමඟ කටයුතු කරයි; පුද්ගලික කතා අධ්‍යයන නොවේ.']]
+});
+
+UNITS.push({
+id:'facts', icon:'📏',
+title:['Facts, Truth & Scientific Laws','කරුණු, සත්‍යය සහ විද්‍යාත්මක නියම'],
+sub:['Scientific facts, theory-ladenness, three tests of truth, universal and probabilistic laws','විද්‍යාත්මක කරුණු, න්‍යාය-බර නිරීක්ෂණ, සත්‍යයේ පරීක්ෂණ තුන, විශ්ව සහ සම්භාවිතා නියම'],
+sections:[
+{h:['3.1 What is a fact? What is a scientific fact?','3.1 කරුණක් යනු කුමක්ද? විද්‍යාත්මක කරුණක් යනු කුමක්ද?'],
+en:`<p>A <b>fact</b> is a proven or verifiable piece of information about things that exist or events that have occurred – “something that is the case; a state of affairs”.</p>
+<p>“Fact” has two senses: (1) a <b>true proposition</b> (“there are six persons in the next room”); (2) the <b>actual state of affairs</b> – how objects and events in the world happen to be.</p>
+<p>A <b>scientific fact</b> is an <b>objective and verifiable observation</b> intended to explain or interpret a state of affairs. It differs from linguistic, cosmological and historical facts because it is a <b>repeatable, careful observation or measurement</b> that has been confirmed repeatedly and is accepted as true – <b>even though its truth is never final or absolute</b>.</p>`,
+si:`<p><b>කරුණක් (Fact)</b> යනු පවතින දේ හෝ සිදුවූ සිදුවීම් පිළිබඳ සනාථ කළ හෝ තහවුරු කළ හැකි තොරතුරකි – “සත්‍ය වශයෙන්ම පවතින තත්ත්වයකි”.</p>
+<p>“කරුණ” යන්නට අර්ථ දෙකක් ඇත: (1) <b>සත්‍ය ප්‍රකාශයක්</b> (“ඊළඟ කාමරයේ පුද්ගලයන් හය දෙනෙක් සිටිති”); (2) <b>සැබෑ තත්ත්වය</b> – ලෝකයේ වස්තූන් හා සිදුවීම් පවතින ආකාරය.</p>
+<p><b>විද්‍යාත්මක කරුණක්</b> යනු යම් තත්ත්වයක් පැහැදිලි කිරීමට හෝ අර්ථකථනය කිරීමට අදහස් කරන <b>වාස්තවික සහ තහවුරු කළ හැකි නිරීක්ෂණයකි</b>. එය භාෂාමය, විශ්ව විද්‍යාත්මක හා ඓතිහාසික කරුණුවලින් වෙනස් වන්නේ එය නැවත නැවත තහවුරු වූ <b>නැවත කළ හැකි, ප්‍රවේශම් සහගත නිරීක්ෂණයක් හෝ මිනුමක්</b> වන නිසාය – <b>එහි සත්‍යතාව කිසිවිටෙක අවසාන හෝ නිරපේක්ෂ නොවුනද</b>.</p>`},
+{h:['3.2 Seven characteristics of a scientific fact','3.2 විද්‍යාත්මක කරුණක ලක්ෂණ හත'],
+en:`<p class="exam">Exam Nov 2023 Q2(c), 2025 Q2(c)</p>
+<ol><li>It must <b>exist</b>.</li><li>It must be <b>observable</b>.</li><li>It must be <b>verifiable</b>.</li><li>It must be <b>measurable</b>.</li><li>It must be capable of being <b>communicated</b>.</li><li>It must be <b>generalizable</b>.</li><li>It should be possible to <b>predict</b> its occurrence.</li></ol>
+<p class="tip">Memory: <b>“Every Owl Visits My Cousin’s Garden Pond”</b> → Exist, Observable, Verifiable, Measurable, Communicated, Generalizable, Predictable.</p>`,
+si:`<p class="exam">විභාග 2023 නොවැ. ප්‍ර.2(c), 2025 ප්‍ර.2(c)</p>
+<ol><li>එය <b>පැවතිය</b> යුතුය.</li><li>එය <b>නිරීක්ෂණය කළ හැකි</b> විය යුතුය.</li><li>එය <b>තහවුරු කළ හැකි</b> විය යුතුය.</li><li>එය <b>මැනිය හැකි</b> විය යුතුය.</li><li>එය <b>සන්නිවේදනය කළ හැකි</b> විය යුතුය.</li><li>එය <b>සාමාන්‍යකරණය කළ හැකි</b> විය යුතුය.</li><li>එය සිදුවීම <b>පුරෝකථනය කළ හැකි</b> විය යුතුය.</li></ol>`},
+{h:['3.3 Theory-laden observation','3.3 න්‍යාය-බර නිරීක්ෂණය (Theory-laden)'],
+en:`<p>A statement is <b>theory-laden</b> when it is influenced by the theoretical presuppositions held by the investigator. Everything we observe is <b>interpreted through prior theories and concepts</b>. Two scientists looking at the same X-ray may “see” different things because of what they already know. This is why pure objectivity is hard and why community checking matters.</p>`,
+si:`<p>පර්යේෂකයා දරන සෛද්ධාන්තික පූර්ව උපකල්පනවලින් ප්‍රකාශයක් බලපෑමට ලක්වන විට එය <b>න්‍යාය-බර (theory-laden)</b> වේ. අප නිරීක්ෂණය කරන සෑම දෙයක්ම <b>පෙර න්‍යාය හා සංකල්ප හරහා අර්ථකථනය වේ</b>. එකම X-කිරණ රූපය දෙස බලන විද්‍යාඥයන් දෙදෙනෙකුට ඔවුන් කලින් දන්නා දේ නිසා වෙනස් දේ “පෙනිය” හැක. ශුද්ධ වාස්තවිකත්වය දුෂ්කර වන්නේත්, ප්‍රජා පරීක්ෂාව වැදගත් වන්නේත් එබැවිනි.</p>`},
+{h:['3.4 Scientific truth & the three tests of truth','3.4 විද්‍යාත්මක සත්‍යය සහ සත්‍යයේ පරීක්ෂණ තුන'],
+en:`<p>Truth is <b>universal, objective and public</b> – not subjective or private. Scientific truth may start as a subjective speculation; it is then put through logical, theoretical and empirical tests. If confirmed, it is kept as a <b>tentative truth</b>.</p>
+<p class="exam">Exam Nov 2023 Q2(a): List the THREE tests for determining truth in science (30 marks)</p>
+<table><tr><th>Test</th><th>Idea</th><th>Example</th></tr>
+<tr><td><b>1. Correspondence test</b></td><td>A belief or proposition is true if it <b>corresponds with fact / reality</b>. Reality is what actually exists; truth is our estimation of it.</td><td>“It is raining” is true if it really is raining outside.</td></tr>
+<tr><td><b>2. Coherence test</b></td><td>A statement is true if it is <b>logically consistent</b> with other accepted statements/theories of the system.</td><td>A new result in chemistry fits the existing periodic table.</td></tr>
+<tr><td><b>3. Pragmatic test</b></td><td>(American pragmatists – Peirce, James, Dewey) A theory is true if it <b>works</b>, is useful, has “cash value” and solves problems.</td><td>A medicine theory is true because patients recover.</td></tr></table>
+<p class="tip">Memory: <b>C-C-P</b> → “Correct, Consistent, Practical”.</p>`,
+si:`<p>සත්‍යය <b>විශ්වීය, වාස්තවික සහ ප්‍රසිද්ධ</b> ය – ආත්මීය හෝ පෞද්ගලික නොවේ. විද්‍යාත්මක සත්‍යයක් ආත්මීය අනුමානයකින් ආරම්භ විය හැක; පසුව එය තාර්කික, සෛද්ධාන්තික හා ආනුභවික පරීක්ෂණවලට භාජනය වේ. තහවුරු වුවහොත් එය <b>තාවකාලික සත්‍යයක්</b> ලෙස රඳවා ගනී.</p>
+<p class="exam">විභාග 2023 නොවැ. ප්‍ර.2(a): විද්‍යාවේ සත්‍යය තීරණය කිරීමේ පරීක්ෂණ තුන ලැයිස්තුගත කරන්න (ලකුණු 30)</p>
+<table><tr><th>පරීක්ෂණය</th><th>අදහස</th><th>උදාහරණය</th></tr>
+<tr><td><b>1. අනුරූපතා පරීක්ෂණය (Correspondence)</b></td><td>විශ්වාසයක් හෝ ප්‍රකාශයක් <b>කරුණු / යථාර්ථය සමඟ ගැලපේ</b> නම් එය සත්‍ය වේ.</td><td>“වැස්ස වහිනවා” යන්න සත්‍ය වන්නේ ඇත්තටම පිටත වැසි වසිනවා නම්.</td></tr>
+<tr><td><b>2. සංගතතා පරීක්ෂණය (Coherence)</b></td><td>ප්‍රකාශයක් පද්ධතියේ අනෙකුත් පිළිගත් ප්‍රකාශ/න්‍යාය සමඟ <b>තාර්කිකව අනුකූල</b> නම් එය සත්‍ය වේ.</td><td>රසායන විද්‍යාවේ නව ප්‍රතිඵලයක් ආවර්තිතා වගුවට ගැලපේ.</td></tr>
+<tr><td><b>3. ප්‍රායෝගික පරීක්ෂණය (Pragmatic)</b></td><td>(ඇමරිකානු ප්‍රයෝජනවාදීන් – පර්ස්, ජේම්ස්, ඩුවී) න්‍යායක් <b>ක්‍රියාත්මක වේ</b> නම්, ප්‍රයෝජනවත් නම්, ගැටලු විසඳයි නම් එය සත්‍ය වේ.</td><td>රෝගීන් සුවය ලබන නිසා ඖෂධ න්‍යාය සත්‍ය වේ.</td></tr></table>`},
+{h:['3.5 Scientific laws','3.5 විද්‍යාත්මක නියම'],
+en:`<p>A <b>scientific law</b> is a statement that describes or predicts a range of phenomena based on repeated experiments or observations. Laws have been repeatedly verified and never falsified. Sometimes a law is called a <b>principle</b>.</p>
+<h4>Two types</h4>
+<ul><li><b>Universal laws</b> – a uniform, constant connection: whenever condition X occurs, Y always occurs (e.g. Newton’s laws of motion).</li>
+<li><b>Probabilistic (statistical) laws</b> – not universal or constant; their statements are probable (e.g. genetics: 25% chance of a recessive trait).</li></ul>
+<h4>Characteristics of scientific laws</h4>
+<ol><li>Mostly from physics; often written as an <b>equation</b> that predicts outcomes.</li>
+<li><b>No absolute certainty</b> – could be overturned (Newton’s law of gravity applies only to weak gravitational fields).</li>
+<li>Provide <b>rules for how nature behaves</b> under certain conditions.</li>
+<li>Laws are <b>discovered, not invented</b>.</li></ol>
+<p class="note"><b>Law vs theory:</b> a law <i>describes what</i> happens (often mathematically); a theory <i>explains why</i> it happens.</p>`,
+si:`<p><b>විද්‍යාත්මක නියමයක්</b> යනු නැවත නැවත සිදුකළ අත්හදා බැලීම් හෝ නිරීක්ෂණ මත පදනම්ව සංසිද්ධි පරාසයක් විස්තර කරන හෝ පුරෝකථනය කරන ප්‍රකාශයකි. නියම නැවත නැවත තහවුරු වී ඇති අතර කිසිවිටෙක අසත්‍ය වී නැත. සමහර විට නියමයක් <b>මූලධර්මයක්</b> ලෙසද හැඳින්වේ.</p>
+<h4>වර්ග දෙක</h4>
+<ul><li><b>විශ්වීය නියම (Universal)</b> – ඒකාකාරී, නියත සම්බන්ධයක්: X තත්ත්වය ඇතිවන සෑම විටම Y සිදුවේ (උදා: නිව්ටන්ගේ චලිත නියම).</li>
+<li><b>සම්භාවිතා නියම (Probabilistic)</b> – විශ්වීය හෝ නියත නොවේ; ප්‍රකාශ සම්භාව්‍ය වේ (උදා: ජාන විද්‍යාව: නිලීන ලක්ෂණයක් ඇතිවීමේ 25% අවස්ථාව).</li></ul>
+<h4>විද්‍යාත්මක නියමවල ලක්ෂණ</h4>
+<ol><li>බොහෝ විට භෞතික විද්‍යාවෙන්; ප්‍රතිඵල පුරෝකථනය කරන <b>සමීකරණයක්</b> ලෙස ලියැවේ.</li>
+<li><b>නිරපේක්ෂ නිශ්චිතතාවක් නැත</b> – පෙරළිය හැක (නිව්ටන්ගේ ගුරුත්ව නියමය දුර්වල ගුරුත්ව ක්ෂේත්‍රවලට පමණක් අදාළ වේ).</li>
+<li>යම් තත්ත්ව යටතේ <b>ස්වභාවධර්මය හැසිරෙන ආකාරය පිළිබඳ නීති</b> සපයයි.</li>
+<li>නියම <b>සොයාගනු ලැබේ, නිර්මාණය නොකෙරේ</b>.</li></ol>
+<p class="note"><b>නියමය සහ න්‍යාය:</b> නියමය සිදුවන්නේ <i>කුමක්ද</i> යන්න විස්තර කරයි; න්‍යාය එය සිදුවන්නේ <i>ඇයි</i> යන්න පැහැදිලි කරයි.</p>`}
+],
+keys:[['Scientific fact: objective, verifiable, repeatable – never final.','7 characteristics: exist, observable, verifiable, measurable, communicable, generalizable, predictable.','Truth tests: Correspondence, Coherence, Pragmatic.','Laws: universal vs probabilistic; discovered not invented.'],
+['විද්‍යාත්මක කරුණ: වාස්තවික, තහවුරු කළ හැකි, නැවත කළ හැකි – කිසිවිටෙක අවසාන නොවේ.','ලක්ෂණ 7: පැවැත්ම, නිරීක්ෂණය, තහවුරු කිරීම, මැනීම, සන්නිවේදනය, සාමාන්‍යකරණය, පුරෝකථනය.','සත්‍ය පරීක්ෂණ: අනුරූපතා, සංගතතා, ප්‍රායෝගික.','නියම: විශ්වීය සහ සම්භාවිතා; සොයාගනු ලැබේ.']]
+});
+
+UNITS.push({
+id:'philosophy', icon:'🦉',
+title:['What is Philosophy?','දර්ශනය යනු කුමක්ද?'],
+sub:['Etymology, nature (wonder), five aspects, first principles, meaning, use, goal and importance','නිරුක්තිය, ස්වභාවය (විස්මය), අංශ පහ, ප්‍රථම මූලධර්ම, අර්ථය, ප්‍රයෝජනය, අරමුණ සහ වැදගත්කම'],
+sections:[
+{h:['4.1 Meaning of philosophy','4.1 දර්ශනයේ අර්ථය'],
+en:`<p><b>Philosophy</b> comes from two Greek words: <b><i>philo</i> = love</b> and <b><i>sophia</i> = wisdom</b>. Philosophy is literally the <b>“love of wisdom”</b>. (Pythagoras is traditionally credited with calling himself a “lover of wisdom”.)</p>
+<p>A classic definition: <b>“Philosophy is the science of all things by their first causes, as known by the natural light of reason.”</b></p>
+<p>Philosophy began when humans started to <b>wonder</b> and ask fundamental questions: <i>What are things really like? How can we explain change?</i> Thales (c. 624–546 BC) is called the Father of Philosophy (and of Science).</p>`,
+si:`<p><b>Philosophy (දර්ශනය)</b> යන්න ග්‍රීක වචන දෙකකින් සෑදී ඇත: <b><i>philo</i> = ප්‍රේමය</b> සහ <b><i>sophia</i> = ප්‍රඥාව</b>. එබැවින් දර්ශනය යනු වචනාර්ථයෙන් <b>“ප්‍රඥාවට ඇති ප්‍රේමය”</b> යි.</p>
+<p>සම්භාව්‍ය නිර්වචනය: <b>“දර්ශනය යනු ස්වභාවික බුද්ධි ආලෝකයෙන් දැනගන්නා ලද, සියලු දේවල ප්‍රථම හේතු මගින් ඒවා අධ්‍යයනය කරන විද්‍යාවයි.”</b></p>
+<p>මිනිසා <b>විස්මයට</b> පත්වී මූලික ප්‍රශ්න ඇසීමට පටන් ගත් විට දර්ශනය ආරම්භ විය: <i>දේවල් ඇත්තටම කෙබඳුද? වෙනස්වීම පැහැදිලි කරන්නේ කෙසේද?</i> තේල්ස් (ක්‍රි.පූ. 624–546) දර්ශනයේ (සහ විද්‍යාවේ) පියා ලෙස හැඳින්වේ.</p>`},
+{h:['4.2 The nature of philosophy – wonder and curiosity','4.2 දර්ශනයේ ස්වභාවය – විස්මය සහ කුතුහලය'],
+en:`<p>“The nature of philosophy is the nature of <b>wonder</b> and <b>curiosity</b>.” Philosophy seeks to remove every trace of <b>ignorance, superstition, prejudice, blind acceptance of ideas</b> and irrationality, using the human faculty of <b>reason</b>.</p>
+<h4>Five aspects of the nature of philosophy <span class="tag">Exam Nov 2023 Q3(a)</span></h4>
+<ol class="acro">
+<li><b>Philosophy is a science</b> – an <b>organized, systematic body of knowledge</b>, like any other science.</li>
+<li><b>Of all things (holistic / multidimensional)</b> – a philosopher does not limit himself to one object of inquiry; he questions almost everything.</li>
+<li><b>Through first causes / highest principles</b> – philosophy seeks the ultimate reasons (“why?” behind every “why?”).</li>
+<li><b>By the natural light of reason</b> – uses unaided human reason alone, not laboratory instruments or experiments.</li>
+<li><b>Born of wonder, doubt and critical questioning</b> – it challenges assumptions and refuses blind acceptance.</li></ol>`,
+si:`<p>“දර්ශනයේ ස්වභාවය යනු <b>විස්මයේ</b> සහ <b>කුතුහලයේ</b> ස්වභාවයයි.” මිනිස් <b>බුද්ධිය</b> භාවිත කරමින් <b>නොදැනුවත්කම, මිථ්‍යා විශ්වාස, අගතිය, අදහස් අන්ධ ලෙස පිළිගැනීම</b> සහ අතාර්කිකත්වයේ සෑම සලකුණක්ම ඉවත් කිරීමට දර්ශනය උත්සාහ කරයි.</p>
+<h4>දර්ශනයේ ස්වභාවයේ අංශ පහ <span class="tag">විභාග 2023 නොවැ. ප්‍ර.3(a)</span></h4>
+<ol class="acro">
+<li><b>දර්ශනය විද්‍යාවකි</b> – වෙනත් ඕනෑම විද්‍යාවක් මෙන් <b>සංවිධිත, ක්‍රමානුකූල දැනුම් සමුදායකි</b>.</li>
+<li><b>සියලු දේ පිළිබඳව (සමග්‍ර / බහුමාන)</b> – දාර්ශනිකයා එක් අධ්‍යයන වස්තුවකට සීමා නොවේ; ඔහු සෑම දෙයක්ම පාහේ ප්‍රශ්න කරයි.</li>
+<li><b>ප්‍රථම හේතු / උත්තරීතර මූලධර්ම මගින්</b> – දර්ශනය අවසාන හේතු සොයයි (සෑම “ඇයි?” පිටුපස ඇති “ඇයි?”).</li>
+<li><b>ස්වභාවික බුද්ධි ආලෝකයෙන්</b> – රසායනාගාර උපකරණ හෝ අත්හදා බැලීම් නොව, ආධාරයක් නැති මිනිස් බුද්ධිය පමණක් භාවිත කරයි.</li>
+<li><b>විස්මය, සැකය සහ විචාරාත්මක ප්‍රශ්න කිරීමෙන් උපදී</b> – උපකල්පන අභියෝගයට ලක් කරන අතර අන්ධ පිළිගැනීම ප්‍රතික්ෂේප කරයි.</li></ol>`},
+{h:['4.3 First principles (highest principles)','4.3 ප්‍රථම මූලධර්ම (උත්තරීතර මූලධර්ම)'],
+en:`<table><tr><th>Principle</th><th>Meaning</th></tr>
+<tr><td><b>Identity</b></td><td>“Everything is what it is.” (A is A)</td></tr>
+<tr><td><b>Non-contradiction</b></td><td>“It is impossible for a thing to be and not to be at the same time and in the same respect.”</td></tr>
+<tr><td><b>Excluded middle</b></td><td>“A thing either is or is not; there is no middle ground.”</td></tr>
+<tr><td><b>Sufficient reason</b></td><td>“Nothing exists without a sufficient reason for its being and existence.”</td></tr></table>
+<p class="exam">2025 MCQ (v): The Principle of Identity = “everything is what it is”.</p>`,
+si:`<table><tr><th>මූලධර්මය</th><th>අර්ථය</th></tr>
+<tr><td><b>අනන්‍යතා මූලධර්මය (Identity)</b></td><td>“සෑම දෙයක්ම එය වන දෙයයි.” (A යනු A ය)</td></tr>
+<tr><td><b>අවිරෝධතා මූලධර්මය (Non-contradiction)</b></td><td>“එකම දෙයක් එකම වේලාවේ, එකම අර්ථයෙන් පැවතීම සහ නොපැවතීම කළ නොහැක.”</td></tr>
+<tr><td><b>බහිෂ්කෘත මධ්‍ය මූලධර්මය (Excluded middle)</b></td><td>“දෙයක් එක්කෝ වේ, නැතහොත් නොවේ; මැද තත්ත්වයක් නැත.”</td></tr>
+<tr><td><b>ප්‍රමාණවත් හේතු මූලධර්මය (Sufficient reason)</b></td><td>“එහි පැවැත්මට ප්‍රමාණවත් හේතුවක් නොමැතිව කිසිවක් නොපවතී.”</td></tr></table>
+<p class="exam">2025 බහුවරණ (v): අනන්‍යතා මූලධර්මය = “සෑම දෙයක්ම එය වන දෙයයි”.</p>`},
+{h:['4.4 Use, goal and importance of philosophy','4.4 දර්ශනයේ ප්‍රයෝජනය, අරමුණ සහ වැදගත්කම'],
+en:`<p class="exam">Exam Nov 2023 Q5: short notes on meaning, use, goal, importance of philosophy</p>
+<h4>Use of philosophy</h4><ul><li>Develops clear, logical, critical thinking and argument skills.</li><li>Helps analyse concepts and solve problems in every discipline.</li><li>Clarifies values for personal and social decision-making.</li><li>Improves communication, writing and debate.</li></ul>
+<h4>Goal of philosophy</h4><ul><li>To seek <b>wisdom and truth</b> – understanding reality, knowledge and values.</li><li>To free the mind from ignorance, superstition and prejudice.</li><li>To lead a good, examined life (Socrates: “The unexamined life is not worth living”).</li></ul>
+<h4>Importance of philosophy</h4><ul><li><b>Mother of all disciplines</b> – every science came out of philosophy.</li><li>Acts as a <b>“watchdog”</b> over other disciplines (second-order study).</li><li>Provides foundations for ethics, law, politics, education and science.</li><li>Helps face modern problems – AI, bio-ethics, climate, human rights.</li></ul>`,
+si:`<p class="exam">විභාග 2023 නොවැ. ප්‍ර.5: දර්ශනයේ අර්ථය, ප්‍රයෝජනය, අරමුණ, වැදගත්කම පිළිබඳ කෙටි සටහන්</p>
+<h4>දර්ශනයේ ප්‍රයෝජනය</h4><ul><li>පැහැදිලි, තාර්කික, විචාරාත්මක චින්තනය සහ තර්ක කිරීමේ කුසලතා වර්ධනය කරයි.</li><li>සෑම විෂයයකම සංකල්ප විශ්ලේෂණයට සහ ගැටලු විසඳීමට උපකාරී වේ.</li><li>පුද්ගලික හා සමාජීය තීරණ ගැනීමේදී වටිනාකම් පැහැදිලි කරයි.</li><li>සන්නිවේදනය, ලේඛනය සහ විවාද කිරීම වැඩිදියුණු කරයි.</li></ul>
+<h4>දර්ශනයේ අරමුණ</h4><ul><li><b>ප්‍රඥාව සහ සත්‍යය</b> සෙවීම – යථාර්ථය, දැනුම සහ වටිනාකම් අවබෝධ කර ගැනීම.</li><li>නොදැනුවත්කම, මිථ්‍යා විශ්වාස සහ අගතියෙන් මනස නිදහස් කිරීම.</li><li>යහපත්, විමසා බැලූ ජීවිතයක් ගත කිරීම (සොක්‍රටීස්: “විමසා නොබැලූ ජීවිතය ජීවත් වීමට වටින්නේ නැත”).</li></ul>
+<h4>දර්ශනයේ වැදගත්කම</h4><ul><li><b>සියලු විෂයයන්ගේ මව</b> – සෑම විද්‍යාවක්ම දර්ශනයෙන් බිහි විය.</li><li>අනෙකුත් විෂයයන් කෙරෙහි <b>“මුරකරුවෙකු”</b> ලෙස ක්‍රියා කරයි (දෙවන පෙළ අධ්‍යයනය).</li><li>ආචාර ධර්ම, නීතිය, දේශපාලනය, අධ්‍යාපනය සහ විද්‍යාව සඳහා පදනම සපයයි.</li><li>නූතන ගැටලු – කෘත්‍රිම බුද්ධිය, ජෛව ආචාර ධර්ම, දේශගුණය, මානව හිමිකම් – මුහුණ දීමට උපකාරී වේ.</li></ul>`},
+{h:['4.5 Philosophical skills and methods','4.5 දාර්ශනික කුසලතා සහ ක්‍රම'],
+en:`<ul><li><b>Socratic method</b> – questioning and dialogue to expose contradictions and reach clearer definitions.</li>
+<li><b>Conceptual analysis</b> – breaking a concept (justice, knowledge, cause) into parts to clarify its meaning.</li>
+<li><b>Argumentation & logic</b> – building and evaluating arguments (premises → conclusion).</li>
+<li><b>Dialectic</b> – thesis vs antithesis → synthesis.</li>
+<li><b>Methodic doubt</b> (Descartes) – doubt everything until something certain remains.</li>
+<li><b>Thought experiments</b> – imaginary scenarios to test ideas.</li>
+<li><b>Phenomenology / reflection</b> – careful description of lived experience.</li></ul>`,
+si:`<ul><li><b>සොක්‍රටීය ක්‍රමය</b> – පරස්පර විරෝධතා හෙළිකර පැහැදිලි නිර්වචන කරා ළඟාවීමට ප්‍රශ්න කිරීම සහ සංවාදය.</li>
+<li><b>සංකල්ප විශ්ලේෂණය</b> – සංකල්පයක (යුක්තිය, දැනුම, හේතුව) අර්ථය පැහැදිලි කිරීමට එය කොටස්වලට බෙදීම.</li>
+<li><b>තර්කනය</b> – තර්ක ගොඩනැගීම සහ ඇගයීම (පූර්ව ප්‍රකාශ → නිගමනය).</li>
+<li><b>අපෝහකය (Dialectic)</b> – වාදය සහ ප්‍රතිවාදය → සංවාදය (synthesis).</li>
+<li><b>ක්‍රමානුකූල සැකය</b> (ඩෙකාට්) – නිශ්චිත දෙයක් ඉතිරි වන තුරු සියල්ල සැක කිරීම.</li>
+<li><b>සිතුවිලි අත්හදා බැලීම්</b> – අදහස් පරීක්ෂා කිරීමට මනඃකල්පිත අවස්ථා.</li>
+<li><b>ප්‍රපංචවේදය / ආවර්ජනය</b> – ජීවිත අත්දැකීම් ප්‍රවේශමෙන් විස්තර කිරීම.</li></ul>`}
+],
+keys:[['Philosophy = philo (love) + sophia (wisdom).','Science of all things by first causes, by natural light of reason.','First principles: identity, non-contradiction, excluded middle, sufficient reason.','Philosophy is the mother and watchdog of all disciplines.'],
+['දර්ශනය = philo (ප්‍රේමය) + sophia (ප්‍රඥාව).','ප්‍රථම හේතු මගින්, ස්වභාවික බුද්ධි ආලෝකයෙන් සියලු දේ පිළිබඳ විද්‍යාව.','ප්‍රථම මූලධර්ම: අනන්‍යතා, අවිරෝධතා, බහිෂ්කෘත මධ්‍ය, ප්‍රමාණවත් හේතු.','දර්ශනය සියලු විෂයයන්ගේ මව සහ මුරකරු වේ.']]
+});
+
+UNITS.push({
+id:'branches', icon:'🌳',
+title:['Branches of Philosophy','දර්ශනයේ ශාඛා'],
+sub:['Metaphysics, epistemology, logic, axiology (ethics & aesthetics), social & political philosophy, religion, emerging philosophies','පාරභෞතික විද්‍යාව, ඥාන විභාගය, තර්ක ශාස්ත්‍රය, වටිනාකම් විභාගය, සමාජ හා දේශපාලන දර්ශනය, ආගම, නව දර්ශන'],
+sections:[
+{h:['5.1 The main branches','5.1 ප්‍රධාන ශාඛා'],
+en:`<p>The notes give three core branches, studied using <b>logic</b> as a tool: <b>metaphysics, epistemology, axiology</b>.</p>
+<table><tr><th>Branch</th><th>Studies</th><th>Key question</th></tr>
+<tr><td><b>Metaphysics</b></td><td>Being and reality</td><td>What is real? Does God exist? What is mind?</td></tr>
+<tr><td><b>Epistemology</b></td><td>Knowledge</td><td>What is knowledge? How do we know? What are its limits?</td></tr>
+<tr><td><b>Axiology</b></td><td>Values – moral and aesthetic</td><td>What is valuable?</td></tr>
+<tr><td>↳ <b>Ethics</b></td><td>Moral values, right and wrong conduct</td><td>How should I act? What is good/evil?</td></tr>
+<tr><td>↳ <b>Aesthetics</b></td><td>Beauty and art</td><td>What is beauty? What makes art good?</td></tr>
+<tr><td><b>Logic</b></td><td>Correct reasoning – truth and validity of arguments</td><td>Does the conclusion follow?</td></tr>
+<tr><td><b>Social & Political philosophy</b></td><td>Society, state, justice, rights</td><td>What makes a government legitimate? What is justice?</td></tr></table>
+<p class="tip">Memory: <b>“My Elephant Always Leaps Swiftly”</b> → Metaphysics, Epistemology, Axiology (Ethics + Aesthetics), Logic, Social/Political.</p>
+<p class="exam">2025 MCQ: “How do we tell good from evil?” → Ethics. First method of logic → Aristotle. Aesthetics “brings us in touch with our culture and the arts”.</p>`,
+si:`<p>සටහන්වල ප්‍රධාන ශාඛා තුනක් දැක්වේ; ඒවා <b>තර්ක ශාස්ත්‍රය</b> මෙවලමක් ලෙස යොදාගෙන අධ්‍යයනය කෙරේ: <b>පාරභෞතික විද්‍යාව, ඥාන විභාගය, වටිනාකම් විභාගය</b>.</p>
+<table><tr><th>ශාඛාව</th><th>අධ්‍යයනය කරන්නේ</th><th>ප්‍රධාන ප්‍රශ්නය</th></tr>
+<tr><td><b>පාරභෞතික විද්‍යාව (Metaphysics)</b></td><td>පැවැත්ම සහ යථාර්ථය</td><td>සැබෑ දේ කුමක්ද? දෙවියන් සිටීද? මනස යනු කුමක්ද?</td></tr>
+<tr><td><b>ඥාන විභාගය (Epistemology)</b></td><td>දැනුම</td><td>දැනුම යනු කුමක්ද? අප දැනගන්නේ කෙසේද? එහි සීමා මොනවාද?</td></tr>
+<tr><td><b>වටිනාකම් විභාගය (Axiology)</b></td><td>වටිනාකම් – සදාචාරාත්මක හා සෞන්දර්යාත්මක</td><td>වටිනා දේ කුමක්ද?</td></tr>
+<tr><td>↳ <b>ආචාර විද්‍යාව (Ethics)</b></td><td>සදාචාර වටිනාකම්, හරි සහ වැරදි හැසිරීම</td><td>මා ක්‍රියා කළ යුත්තේ කෙසේද? යහපත/අයහපත කුමක්ද?</td></tr>
+<tr><td>↳ <b>සෞන්දර්ය විද්‍යාව (Aesthetics)</b></td><td>සුන්දරත්වය සහ කලාව</td><td>සුන්දරත්වය යනු කුමක්ද?</td></tr>
+<tr><td><b>තර්ක ශාස්ත්‍රය (Logic)</b></td><td>නිවැරදි තර්කනය – තර්කවල සත්‍යතාව සහ වලංගුභාවය</td><td>නිගමනය අනුගමනය වේද?</td></tr>
+<tr><td><b>සමාජ හා දේශපාලන දර්ශනය</b></td><td>සමාජය, රාජ්‍යය, යුක්තිය, අයිතිවාසිකම්</td><td>රජයක් නීත්‍යනුකූල වන්නේ කුමක් නිසාද? යුක්තිය යනු කුමක්ද?</td></tr></table>
+<p class="exam">2025 බහුවරණ: “යහපත සහ අයහපත වෙන්කර හඳුනාගන්නේ කෙසේද?” → ආචාර විද්‍යාව. තර්කනයේ ප්‍රථම ක්‍රමය → ඇරිස්ටෝටල්. සෞන්දර්ය විද්‍යාව “අපගේ සංස්කෘතිය හා කලාව සමඟ අප සම්බන්ධ කරයි”.</p>`},
+{h:['5.2 Social and political philosophy in a global crisis','5.2 ගෝලීය අර්බුදයක් තුළ සමාජ හා දේශපාලන දර්ශනය'],
+en:`<p class="exam">Exam Jan 2023 Q4 (100 marks)</p>
+<p>Social and political philosophy asks how people should live together: the nature of the <b>state, authority, justice, liberty, equality, rights and duties</b>. Key thinkers: Plato (Republic), Aristotle, Hobbes, Locke, Rousseau (social contract), Marx, Mill (liberty), Rawls (justice as fairness).</p>
+<h4>Applying it to today’s crises</h4><ul>
+<li><b>Economic crisis</b> (e.g. Sri Lanka 2022): distributive justice – who should bear the burden? Rawls: inequalities are just only if they benefit the least advantaged.</li>
+<li><b>Pandemics</b>: liberty vs public good (lockdowns, vaccine mandates) – Mill’s harm principle.</li>
+<li><b>Climate change</b>: justice between nations and generations.</li>
+<li><b>War and migration</b>: human rights, sovereignty, legitimacy of power.</li>
+<li><b>Technology / AI</b>: privacy, surveillance, misinformation, democracy.</li></ul>
+<p>Conclusion: political philosophy gives the concepts and criteria to judge policies rationally rather than emotionally.</p>`,
+si:`<p class="exam">විභාග 2023 ජන. ප්‍ර.4 (ලකුණු 100)</p>
+<p>සමාජ හා දේශපාලන දර්ශනය මිනිසුන් එකට ජීවත් විය යුතු ආකාරය විමසයි: <b>රාජ්‍යය, අධිකාරිය, යුක්තිය, නිදහස, සමානාත්මතාව, අයිතිවාසිකම් සහ යුතුකම්</b>. ප්‍රධාන චින්තකයන්: ප්ලේටෝ (Republic), ඇරිස්ටෝටල්, හොබ්ස්, ලොක්, රූසෝ (සමාජ ගිවිසුම), මාක්ස්, මිල් (නිදහස), රෝල්ස් (යුක්තිය සාධාරණත්වය ලෙස).</p>
+<h4>අද අර්බුදවලට එය යෙදීම</h4><ul>
+<li><b>ආර්ථික අර්බුදය</b> (උදා: ශ්‍රී ලංකාව 2022): බෙදාහැරීමේ යුක්තිය – බර දැරිය යුත්තේ කවුරුන්ද? රෝල්ස්: අසමානතා සාධාරණ වන්නේ ඒවා අවම වාසි ලත් අයට ප්‍රයෝජනවත් නම් පමණි.</li>
+<li><b>වසංගත</b>: නිදහස සහ පොදු යහපත (ලොක්ඩවුන්, එන්නත් අනිවාර්ය කිරීම) – මිල්ගේ හානි මූලධර්මය.</li>
+<li><b>දේශගුණ විපර්යාසය</b>: ජාතීන් සහ පරම්පරා අතර යුක්තිය.</li>
+<li><b>යුද්ධය සහ සංක්‍රමණය</b>: මානව හිමිකම්, ස්වෛරීභාවය, බලයේ නීත්‍යනුකූලභාවය.</li>
+<li><b>තාක්ෂණය / කෘත්‍රිම බුද්ධිය</b>: පෞද්ගලිකත්වය, නිරීක්ෂණය, ව්‍යාජ තොරතුරු, ප්‍රජාතන්ත්‍රවාදය.</li></ul>
+<p>නිගමනය: දේශපාලන දර්ශනය ප්‍රතිපත්ති හැඟීම්බරව නොව තාර්කිකව විනිශ්චය කිරීමට සංකල්ප සහ නිර්ණායක සපයයි.</p>`},
+{h:['5.3 Philosophy and religion','5.3 දර්ශනය සහ ආගම'],
+en:`<table><tr><th>Philosophy</th><th>Religion</th></tr>
+<tr><td>Based on <b>reason</b> alone (natural light of reason)</td><td>Based on <b>faith</b>, revelation, scripture and tradition</td></tr>
+<tr><td>Questions everything, including its own conclusions</td><td>Accepts certain doctrines as sacred truths</td></tr>
+<tr><td>Conclusions are open to revision</td><td>Core beliefs are generally fixed</td></tr></table>
+<p><b>Common ground:</b> both ask ultimate questions – the meaning of life, death, good and evil, the nature of reality. <b>Philosophy of religion</b> rationally examines religious claims (arguments for God’s existence, the problem of evil). Buddhism, for example, is often studied as both a religion and a philosophy because of its emphasis on investigation (Kalama Sutta).</p>`,
+si:`<table><tr><th>දර්ශනය</th><th>ආගම</th></tr>
+<tr><td><b>බුද්ධිය</b> මත පමණක් පදනම් වේ</td><td><b>ශ්‍රද්ධාව</b>, හෙළිදරව්ව, ශුද්ධ ග්‍රන්ථ සහ සම්ප්‍රදාය මත පදනම් වේ</td></tr>
+<tr><td>තම නිගමන ද ඇතුළුව සියල්ල ප්‍රශ්න කරයි</td><td>ඇතැම් ධර්මතා පූජනීය සත්‍ය ලෙස පිළිගනී</td></tr>
+<tr><td>නිගමන සංශෝධනයට විවෘතය</td><td>මූලික විශ්වාස සාමාන්‍යයෙන් ස්ථාවරය</td></tr></table>
+<p><b>පොදු භූමිය:</b> දෙකම අවසාන ප්‍රශ්න අසයි – ජීවිතයේ අර්ථය, මරණය, යහපත හා අයහපත, යථාර්ථයේ ස්වභාවය. <b>ආගමික දර්ශනය</b> ආගමික ප්‍රකාශ තාර්කිකව විමසයි. උදාහරණයක් ලෙස බුදුදහම විමර්ශනයට දෙන අවධාරණය (කාලාම සූත්‍රය) නිසා බොහෝ විට ආගමක් සහ දර්ශනයක් ලෙස අධ්‍යයනය කෙරේ.</p>`},
+{h:['5.4 “Beauty lies in the eyes of the beholder”','5.4 “සුන්දරත්වය රැඳී ඇත්තේ බලන්නාගේ ඇස්වලයි”'],
+en:`<p>This is a question in <b>aesthetics</b>. Two positions:</p>
+<ul><li><b>Subjectivism</b> (the saying): beauty is not a property of the object but depends on the feelings, culture and experience of the viewer (Hume: “Beauty is no quality in things themselves; it exists merely in the mind which contemplates them”).</li>
+<li><b>Objectivism</b>: beauty has objective features – harmony, proportion, symmetry (Plato, Aristotle; the golden ratio).</li>
+<li><b>Middle view (Kant)</b>: judgements of beauty are subjective but claim universal agreement.</li></ul>
+<p>Evaluation: culture shapes taste (different standards of beauty across societies), yet some patterns (symmetry, balance) are widely admired – suggesting beauty involves both object and viewer.</p>`,
+si:`<p>මෙය <b>සෞන්දර්ය විද්‍යාවේ</b> ප්‍රශ්නයකි. ස්ථාවර දෙකක්:</p>
+<ul><li><b>ආත්මීයවාදය</b> (කියමන): සුන්දරත්වය වස්තුවේ ගුණයක් නොව බලන්නාගේ හැඟීම්, සංස්කෘතිය සහ අත්දැකීම් මත රඳා පවතී (හියුම්).</li>
+<li><b>වාස්තවිකවාදය</b>: සුන්දරත්වයට වාස්තවික ලක්ෂණ ඇත – සංහිඳියාව, සමානුපාතය, සමමිතිය (ප්ලේටෝ, ඇරිස්ටෝටල්; ස්වර්ණ අනුපාතය).</li>
+<li><b>මධ්‍ය මතය (කාන්ට්)</b>: සුන්දරත්වය පිළිබඳ විනිශ්චය ආත්මීය වුවද විශ්වීය එකඟතාවක් ඉල්ලා සිටී.</li></ul>
+<p>ඇගයීම: සංස්කෘතිය රසය හැඩගස්වයි, නමුත් සමහර රටා (සමමිතිය, සමබරතාව) පුළුල් ලෙස අගය කෙරේ – එබැවින් සුන්දරත්වයට වස්තුව සහ බලන්නා යන දෙකම සම්බන්ධ වේ.</p>`},
+{h:['5.5 Ethics in modern society','5.5 නූතන සමාජයේ ආචාර ධර්මවල වැදගත්කම'],
+en:`<p>Main ethical theories: <b>Virtue ethics</b> (Aristotle – good character), <b>Deontology</b> (Kant – duty, act only on rules you could make universal), <b>Utilitarianism</b> (Bentham, Mill – greatest happiness for the greatest number).</p>
+<p><b>Significance today:</b> professional ethics (IT, health, business); bio-ethics (cloning, organ donation, euthanasia); cyber-ethics (privacy, hacking, plagiarism, AI bias); environmental ethics; anti-corruption and good governance; gender equality and human dignity (2025 MCQ: “Women are not inferior to men…” exemplifies ethics).</p>`,
+si:`<p>ප්‍රධාන ආචාර න්‍යාය: <b>ගුණ ආචාර විද්‍යාව</b> (ඇරිස්ටෝටල් – යහපත් චරිතය), <b>කර්තව්‍යවාදය</b> (කාන්ට් – යුතුකම), <b>උපයෝගිතාවාදය</b> (බෙන්තම්, මිල් – උපරිම පිරිසකට උපරිම සතුට).</p>
+<p><b>අද වැදගත්කම:</b> වෘත්තීය ආචාර ධර්ම (තොරතුරු තාක්ෂණය, සෞඛ්‍යය, ව්‍යාපාර); ජෛව ආචාර ධර්ම (ක්ලෝනකරණය, අවයව දානය); සයිබර් ආචාර ධර්ම (පෞද්ගලිකත්වය, හැකිං, කොපි කිරීම, AI පක්ෂග්‍රාහීත්වය); පාරිසරික ආචාර ධර්ම; දූෂණ විරෝධය සහ යහපාලනය; ස්ත්‍රී-පුරුෂ සමානාත්මතාව සහ මානව ගෞරවය.</p>`},
+{h:['5.6 Emerging philosophies: technology, ecology, organization','5.6 නව දර්ශන: තාක්ෂණය, පරිසරය, සංවිධානය'],
+en:`<ul><li><b>Philosophy of technology</b> – what technology does to human life, freedom and values; ethics of AI, robotics, social media, data.</li>
+<li><b>Ecological philosophy (eco-philosophy / deep ecology)</b> – humans as part of nature, not masters of it (Arne Naess); the intrinsic value of nature; sustainability.</li>
+<li><b>Philosophy of organization</b> – the nature of organizations, leadership, decision-making, corporate ethics and systems thinking.</li></ul>`,
+si:`<ul><li><b>තාක්ෂණ දර්ශනය</b> – තාක්ෂණය මිනිස් ජීවිතයට, නිදහසට සහ වටිනාකම්වලට කරන බලපෑම; AI, රොබෝ විද්‍යාව, සමාජ මාධ්‍ය, දත්ත පිළිබඳ ආචාර ධර්ම.</li>
+<li><b>පාරිසරික දර්ශනය (ගැඹුරු පරිසරවේදය)</b> – මිනිසා ස්වභාවධර්මයේ ස්වාමියා නොව කොටසකි (ආර්නේ නේස්); ස්වභාවධර්මයේ ආවේණික වටිනාකම; තිරසාරත්වය.</li>
+<li><b>සංවිධාන දර්ශනය</b> – සංවිධානවල ස්වභාවය, නායකත්වය, තීරණ ගැනීම, ආයතනික ආචාර ධර්ම සහ පද්ධති චින්තනය.</li></ul>`}
+],
+keys:[['Core branches: metaphysics, epistemology, axiology (ethics, aesthetics), using logic.','Aristotle devised the first method of logic.','Philosophy = reason; religion = faith.','Ethics theories: virtue, duty (Kant), utility (Mill).'],
+['ප්‍රධාන ශාඛා: පාරභෞතික, ඥාන විභාගය, වටිනාකම් විභාගය (ආචාර, සෞන්දර්ය), තර්කය මෙවලම ලෙස.','තර්කනයේ ප්‍රථම ක්‍රමය ඇරිස්ටෝටල්.','දර්ශනය = බුද්ධිය; ආගම = ශ්‍රද්ධාව.','ආචාර න්‍යාය: ගුණ, යුතුකම (කාන්ට්), උපයෝගිතාව (මිල්).']]
+});
+
+UNITS.push({
+id:'history', icon:'📜',
+title:['How Science Separated from Philosophy','විද්‍යාව දර්ශනයෙන් වෙන්වූ ආකාරය'],
+sub:['Bacon’s distempers of learning, Descartes’ four rules, rationalism vs empiricism (Locke)','බේකන්ගේ ඉගෙනීමේ රෝග, ඩෙකාට්ගේ නීති හතර, බුද්ධිවාදය සහ අනුභූතිවාදය (ලොක්)'],
+sections:[
+{h:['6.1 From one tree to many branches','6.1 එක් ගසකින් බොහෝ අතු'],
+en:`<ul><li>Before modern science, <b>all knowledge was housed under philosophy</b> (physics was “natural philosophy”).</li>
+<li>Separation began with the <b>hypothetico-deductive method</b> (form a hypothesis → deduce predictions → test).</li>
+<li><b>René Descartes</b> (1637, <i>Discourse on Method</i>) helped formalise the separation.</li>
+<li>From the <b>19th century</b> they finally went separate ways – <b>mathematics and physics left first</b>, followed by other disciplines.</li></ul>
+<p>Science history: Thales (c. 624–546 BC) → ~2,600 years of science; modern science only ~400 years, since <b>Galileo</b> (1564–1642).</p>`,
+si:`<ul><li>නූතන විද්‍යාවට පෙර <b>සියලු දැනුම දර්ශනය යටතේ විය</b> (භෞතික විද්‍යාව “ස්වභාවික දර්ශනය” ලෙස හැඳින්විණි).</li>
+<li>වෙන්වීම ආරම්භ වූයේ <b>කල්පිත-අපෝහන ක්‍රමය</b> සමඟයි (කල්පිතයක් ගොඩනැගීම → පුරෝකථන අපෝහනය → පරීක්ෂාව).</li>
+<li><b>රෙනේ ඩෙකාට්</b> (1637, <i>ක්‍රමය පිළිබඳ කතිකාව</i>) වෙන්වීම විධිමත් කිරීමට උදව් විය.</li>
+<li><b>19 වන සියවසේ</b> සිට ඒවා අවසානයේ වෙන් විය – <b>ගණිතය සහ භෞතිකය මුලින්ම ඉවත් විය</b>, පසුව අනෙකුත් විෂයයන්.</li></ul>
+<p>විද්‍යා ඉතිහාසය: තේල්ස් (ක්‍රි.පූ. 624–546) → වසර ~2,600ක විද්‍යාව; නූතන විද්‍යාව <b>ගැලීලියෝ</b> (1564–1642) සිට වසර ~400ක් පමණි.</p>`},
+{h:['6.2 Francis Bacon – distempers of learning','6.2 ෆ්‍රැන්සිස් බේකන් – ඉගෙනීමේ රෝග'],
+en:`<p>Bacon (1561–1626), father of the <b>inductive / empirical method</b>, identified three “distempers” that block the advancement of knowledge:</p>
+<ol><li><b>Fantastical learning</b> – using ambiguous words more than matter (empty talk).</li>
+<li><b>Delicate learning</b> – undue reverence for and acceptance of earlier authors such as Plato and Aristotle.</li>
+<li><b>Contentious learning</b> – basing one’s views uncritically on the beliefs and world-views of earlier thinkers.</li></ol>
+<p>He also said <b>“Knowledge is power.”</b></p>`,
+si:`<p><b>ආගමන / ආනුභවික ක්‍රමයේ</b> පියා වන බේකන් (1561–1626), දැනුමේ දියුණුව අවහිර කරන “රෝග” තුනක් හඳුනා ගත්තේය:</p>
+<ol><li><b>මනඃකල්පිත ඉගෙනීම (Fantastical)</b> – කරුණුවලට වඩා අපැහැදිලි වචන භාවිතය (හිස් කතා).</li>
+<li><b>සියුමැලි ඉගෙනීම (Delicate)</b> – ප්ලේටෝ, ඇරිස්ටෝටල් වැනි පෙර කතුවරුන්ට අධික ගෞරවය සහ පිළිගැනීම.</li>
+<li><b>ආරවුල්කාරී ඉගෙනීම (Contentious)</b> – පෙර චින්තකයන්ගේ විශ්වාස හා ලෝක දැක්ම මත විචාරයකින් තොරව තම මත ගොඩනැගීම.</li></ol>
+<p>ඔහු <b>“දැනුම බලයයි”</b> යැයි ද පැවසීය.</p>`},
+{h:['6.3 René Descartes – foundations of modern philosophy','6.3 රෙනේ ඩෙකාට් – නූතන දර්ශනයේ පදනම'],
+en:`<p class="exam">Exam Nov 2023 Q3(b): Describe Descartes’ foundations for modern philosophy (35 marks)</p>
+<p>Descartes (1596–1650), the <b>father of modern philosophy</b>, found himself “involved in so many doubts and errors” that he decided to build a firm new foundation. Only <b>mathematics</b> seemed certain, so he modelled his method on it. <b>Four rules</b> (<i>Discourse on Method</i>, 1637):</p>
+<ol class="acro"><li><b>Evidence (clarity):</b> never accept anything as true unless it is known clearly and distinctly – avoid hasty judgement.</li>
+<li><b>Analysis (division):</b> divide each difficulty into as many parts as possible.</li>
+<li><b>Synthesis (order):</b> start with the simplest, easiest objects and rise step by step to the most complex.</li>
+<li><b>Enumeration (review):</b> make complete lists and general reviews so nothing is omitted.</li></ol>
+<p><b>Methodic doubt</b> → the one thing that cannot be doubted: <b>“Cogito, ergo sum” – “I think, therefore I am”</b>, the first and most certain truth. This method is <b>rationalism</b> (other rationalists: Spinoza, Leibniz).</p>
+<p class="tip">Memory: <b>E-A-S-E</b> → Evidence, Analysis, Synthesis, Enumeration.</p>`,
+si:`<p class="exam">විභාග 2023 නොවැ. ප්‍ර.3(b): නූතන දර්ශනය සඳහා ඩෙකාට් තැබූ පදනම් විස්තර කරන්න (ලකුණු 35)</p>
+<p><b>නූතන දර්ශනයේ පියා</b> වන ඩෙකාට් (1596–1650), “බොහෝ සැක හා වැරදිවලට පැටලී” සිටි බැවින් ස්ථිර නව පදනමක් ගොඩනැගීමට තීරණය කළේය. <b>ගණිතය</b> පමණක් නිශ්චිත ලෙස පෙනුණු නිසා ඔහු තම ක්‍රමය එය ආදර්ශයට ගෙන සැකසීය. <b>නීති හතර</b> (<i>ක්‍රමය පිළිබඳ කතිකාව</i>, 1637):</p>
+<ol class="acro"><li><b>සාක්ෂිය (පැහැදිලිභාවය):</b> පැහැදිලිව හා වෙන් වශයෙන් නොදන්නා කිසිවක් සත්‍ය ලෙස පිළිනොගන්න – ඉක්මන් විනිශ්චයෙන් වළකින්න.</li>
+<li><b>විශ්ලේෂණය (බෙදීම):</b> සෑම දුෂ්කරතාවක්ම හැකිතාක් කොටස්වලට බෙදන්න.</li>
+<li><b>සංශ්ලේෂණය (පිළිවෙළ):</b> සරලම, පහසුම දේවලින් ආරම්භ කර පියවරෙන් පියවර සංකීර්ණතම දේ දක්වා නගින්න.</li>
+<li><b>ගණනය (සමාලෝචනය):</b> කිසිවක් මඟ නොහැරෙන ලෙස සම්පූර්ණ ලැයිස්තු සහ සාමාන්‍ය සමාලෝචන කරන්න.</li></ol>
+<p><b>ක්‍රමානුකූල සැකය</b> → සැක කළ නොහැකි එකම දෙය: <b>“Cogito, ergo sum” – “මම සිතමි, එබැවින් මම වෙමි”</b>, පළමු හා වඩාත්ම නිශ්චිත සත්‍යය. මෙම ක්‍රමය <b>බුද්ධිවාදය (Rationalism)</b> යි (අනෙකුත් බුද්ධිවාදීන්: ස්පිනෝසා, ලයිබ්නිට්ස්).</p>`},
+{h:['6.4 Rationalism vs Empiricism','6.4 බුද්ධිවාදය සහ අනුභූතිවාදය'],
+en:`<table><tr><th></th><th>Rationalism</th><th>Empiricism</th></tr>
+<tr><td>Source of knowledge</td><td><b>Reason</b>; some ideas are innate</td><td><b>Experience</b>; no innate ideas</td></tr>
+<tr><td>Thinkers</td><td>Descartes, Spinoza, Leibniz</td><td>Locke, Berkeley, Hume, Bacon</td></tr>
+<tr><td>Method</td><td>Deduction (like mathematics)</td><td>Induction (observation)</td></tr></table>
+<p><b>John Locke</b> (<i>Essay Concerning Human Understanding</i>) inquired into the origin, certainty and extent of human knowledge. The mind at birth is a <b>tabula rasa</b> (blank slate); all ideas come from experience in two forms – <b>sensation</b> (outer senses) and <b>reflection</b> (inner awareness of the mind’s operations).</p>`,
+si:`<table><tr><th></th><th>බුද්ධිවාදය (Rationalism)</th><th>අනුභූතිවාදය (Empiricism)</th></tr>
+<tr><td>දැනුමේ මූලාශ්‍රය</td><td><b>බුද්ධිය</b>; සමහර අදහස් සහජයි</td><td><b>අත්දැකීම</b>; සහජ අදහස් නැත</td></tr>
+<tr><td>චින්තකයන්</td><td>ඩෙකාට්, ස්පිනෝසා, ලයිබ්නිට්ස්</td><td>ලොක්, බර්ක්ලි, හියුම්, බේකන්</td></tr>
+<tr><td>ක්‍රමය</td><td>අපෝහනය (ගණිතය මෙන්)</td><td>ආගමනය (නිරීක්ෂණය)</td></tr></table>
+<p><b>ජෝන් ලොක්</b> (<i>මිනිස් අවබෝධය පිළිබඳ රචනය</i>) මිනිස් දැනුමේ මූලාරම්භය, නිශ්චිතතාව සහ විෂය පථය විමසීය. උපතේදී මනස <b>tabula rasa</b> (හිස් ලෑල්ලකි); සියලු අදහස් අත්දැකීමෙන් ආකාර දෙකකින් පැමිණේ – <b>සංවේදනය</b> (බාහිර ඉන්ද්‍රිය) සහ <b>ආවර්ජනය</b> (මනසේ ක්‍රියා පිළිබඳ අභ්‍යන්තර අවබෝධය).</p>`},
+{h:['6.5 How philosophy and science differ','6.5 දර්ශනය සහ විද්‍යාව වෙනස් වන ආකාරය'],
+en:`<table><tr><th>Philosophy</th><th>Science</th></tr>
+<tr><td>Formalization of <b>intuition</b></td><td>Formalization of <b>evidence</b></td></tr>
+<tr><td>Mostly <b>abduction → deduction</b></td><td>Mostly <b>abstraction → induction</b></td></tr>
+<tr><td>Looks <b>beyond what is observable</b></td><td>Focuses on <b>what is observable</b></td></tr>
+<tr><td>General principles / ultimate nature of reality</td><td>Facts</td></tr>
+<tr><td>Uses reason alone</td><td>Uses instruments and experiments</td></tr></table>`,
+si:`<table><tr><th>දර්ශනය</th><th>විද්‍යාව</th></tr>
+<tr><td><b>අන්තර්ඥානය</b> විධිමත් කිරීම</td><td><b>සාක්ෂි</b> විධිමත් කිරීම</td></tr>
+<tr><td>බොහෝ විට <b>අපාකර්ෂණය (abduction) → අපෝහනය</b></td><td>බොහෝ විට <b>වියුක්තකරණය → ආගමනය</b></td></tr>
+<tr><td><b>නිරීක්ෂණය කළ හැකි දෙයින් ඔබ්බට</b> බලයි</td><td><b>නිරීක්ෂණය කළ හැකි දේ</b> කෙරෙහි අවධානය යොමු කරයි</td></tr>
+<tr><td>සාමාන්‍ය මූලධර්ම / යථාර්ථයේ අවසාන ස්වභාවය</td><td>කරුණු</td></tr>
+<tr><td>බුද්ධිය පමණක් භාවිත කරයි</td><td>උපකරණ හා අත්හදා බැලීම් භාවිත කරයි</td></tr></table>`}
+],
+keys:[['All knowledge was once philosophy; maths & physics left first (19th c.).','Bacon: fantastical, delicate, contentious learning.','Descartes: Evidence, Analysis, Synthesis, Enumeration; “I think, therefore I am”.','Locke: tabula rasa; sensation & reflection.'],
+['කලක් සියලු දැනුම දර්ශනය විය; ගණිතය හා භෞතිකය මුලින්ම වෙන් විය (19 වන සි.).','බේකන්: මනඃකල්පිත, සියුමැලි, ආරවුල්කාරී ඉගෙනීම.','ඩෙකාට්: සාක්ෂිය, විශ්ලේෂණය, සංශ්ලේෂණය, ගණනය; “මම සිතමි, එබැවින් මම වෙමි”.','ලොක්: හිස් ලෑල්ල; සංවේදනය සහ ආවර්ජනය.']]
+});
+
+UNITS.push({
+id:'pos', icon:'🔭',
+title:['Philosophy of Science','විද්‍යා දර්ශනය'],
+sub:['Definition, key questions, roles, scope, seven characteristics, first vs second order, logical positivism','නිර්වචනය, ප්‍රධාන ප්‍රශ්න, කාර්යභාරය, විෂය පථය, ලක්ෂණ හත, පළමු හා දෙවන පෙළ ප්‍රශ්න, තාර්කික ප්‍රත්‍යක්ෂවාදය'],
+sections:[
+{h:['7.1 Definition','7.1 නිර්වචනය'],
+en:`<p><b>Philosophy of science</b> is the <b>philosophical analysis and evaluation of scientific methodologies and fundamental concepts</b> connected to science. It analyses the theories and concepts of science and wrestles with two kinds of inquiry: <b>epistemological</b> (how do we know?) and <b>ontological</b> (what exists?).</p>
+<p>It is <b>not an empirical study</b> of science but a <b>critical and reflective investigation</b> of the activities of science.</p>`,
+si:`<p><b>විද්‍යා දර්ශනය</b> යනු විද්‍යාවට සම්බන්ධ <b>විද්‍යාත්මක ක්‍රමවේද සහ මූලික සංකල්ප දාර්ශනිකව විශ්ලේෂණය කිරීම සහ ඇගයීමයි</b>. එය විද්‍යාවේ න්‍යාය සහ සංකල්ප විශ්ලේෂණය කරන අතර විමර්ශන වර්ග දෙකක් සමඟ පොරබදයි: <b>ඥාන විභාගීය</b> (අප දන්නේ කෙසේද?) සහ <b>සත්තාවිභාගීය (ontological)</b> (පවතින්නේ කුමක්ද?).</p>
+<p>එය විද්‍යාව පිළිබඳ <b>ආනුභවික අධ්‍යයනයක් නොව</b>, විද්‍යාවේ ක්‍රියාකාරකම් පිළිබඳ <b>විචාරාත්මක හා ආවර්ජනාත්මක විමර්ශනයකි</b>.</p>`},
+{h:['7.2 Five key questions','7.2 ප්‍රධාන ප්‍රශ්න පහ'],
+en:`<ol><li>What distinguishes the method of science from other disciplines?</li>
+<li>Are scientific theories probable, or provisional conjectures?</li>
+<li>Can scientific theories be verified or falsified?</li>
+<li>What distinguishes a good explanation from a bad one?</li>
+<li>What is the <b>demarcation</b> between science and pseudo-science? (e.g. astronomy vs astrology)</li></ol>`,
+si:`<ol><li>විද්‍යාවේ ක්‍රමය අනෙකුත් විෂයයන්ගෙන් වෙනස් වන්නේ කුමකින්ද?</li>
+<li>විද්‍යාත්මක න්‍යාය සම්භාව්‍යද, නැතහොත් තාවකාලික අනුමානද?</li>
+<li>විද්‍යාත්මක න්‍යාය සත්‍යාපනය හෝ අසත්‍යාපනය කළ හැකිද?</li>
+<li>හොඳ පැහැදිලි කිරීමක් නරක එකකින් වෙනස් වන්නේ කුමකින්ද?</li>
+<li>විද්‍යාව සහ ව්‍යාජ විද්‍යාව අතර <b>සීමා නිර්ණය</b> කුමක්ද? (උදා: තාරකා විද්‍යාව සහ ජ්‍යෝතිෂය)</li></ol>`},
+{h:['7.3 Relationship between philosophy and science','7.3 දර්ශනය සහ විද්‍යාව අතර සම්බන්ධය'],
+en:`<p class="exam">Exam 2025 Q3(b) (60 marks)</p>
+<p>Philosophy helps science in four ways:</p>
+<ol><li><b>Examines methods</b> and procedures of other disciplines for their consistency.</li>
+<li><b>Examines the assumptions</b> of science about the nature of reality.</li>
+<li><b>Conceptual analysis</b> – defines concepts/problems so they become amenable to scientific study.</li>
+<li><b>Conceptual and ideational synthesis</b> – fuses findings of the various sciences into one consistent view of reality.</li></ol>
+<p>Science deals with <b>facts</b>; philosophy deals with the <b>general principles</b> behind the facts. Science gives philosophy new material to reflect on (relativity, evolution, quantum theory); philosophy gives science its logic, methods and critical scrutiny. They are <b>complementary</b>.</p>`,
+si:`<p class="exam">විභාග 2025 ප්‍ර.3(b) (ලකුණු 60)</p>
+<p>දර්ශනය ආකාර හතරකින් විද්‍යාවට උපකාරී වේ:</p>
+<ol><li>අනෙකුත් විෂයයන්ගේ <b>ක්‍රම සහ ක්‍රියාපටිපාටි</b> ඒවායේ අනුකූලතාව සඳහා විමසා බලයි.</li>
+<li>යථාර්ථයේ ස්වභාවය පිළිබඳ විද්‍යාවේ <b>උපකල්පන විමසයි</b>.</li>
+<li><b>සංකල්ප විශ්ලේෂණය</b> – සංකල්ප/ගැටලු විද්‍යාත්මක අධ්‍යයනයට ගැලපෙන පරිදි නිර්වචනය කරයි.</li>
+<li><b>සංකල්ප සංශ්ලේෂණය</b> – විවිධ විද්‍යාවල සොයාගැනීම් යථාර්ථය පිළිබඳ එක් අනුකූල දැක්මකට ඒකාබද්ධ කරයි.</li></ol>
+<p>විද්‍යාව <b>කරුණු</b> සමඟ ගනුදෙනු කරයි; දර්ශනය කරුණු පිටුපස ඇති <b>සාමාන්‍ය මූලධර්ම</b> සමඟ ගනුදෙනු කරයි. විද්‍යාව දර්ශනයට ආවර්ජනය කිරීමට නව කරුණු සපයයි; දර්ශනය විද්‍යාවට තර්කය, ක්‍රම සහ විචාරාත්මක පරීක්ෂාව සපයයි. ඒවා <b>අන්‍යෝන්‍ය අනුපූරක</b> වේ.</p>`},
+{h:['7.4 First-order and second-order questions','7.4 පළමු පෙළ සහ දෙවන පෙළ ප්‍රශ්න'],
+en:`<p class="exam">Exam 2025 Q4(c) (40 marks)</p>
+<ul><li>An ordinary question such as <b>“What is X?”</b> is a <b>first-order question</b>. Philosophy asks first-order questions too: What is reality? What is knowledge? What is beauty?</li>
+<li>A <b>question about a first-order question</b> is a <b>second-order question</b> – also called a <b>meta-question</b> or <b>“talk about talk”</b> (Ed. Miller).</li></ul>
+<table><tr><th>First-order (science)</th><th>Second-order (philosophy of science)</th></tr>
+<tr><td>What is the boiling point of water?</td><td>What does it mean to say a measurement is “true”?</td></tr>
+<tr><td>Does smoking cause cancer?</td><td>What is a “cause”? How do we know causation?</td></tr>
+<tr><td>What is an atom made of?</td><td>Do unobservable entities like electrons really exist?</td></tr></table>
+<p>Because every discipline grew out of philosophy, philosophy now acts as a <b>watchdog</b> over them – checking their claims and logic. This is “second-order study”.</p>`,
+si:`<p class="exam">විභාග 2025 ප්‍ර.4(c) (ලකුණු 40)</p>
+<ul><li><b>“X යනු කුමක්ද?”</b> වැනි සාමාන්‍ය ප්‍රශ්නයක් <b>පළමු පෙළ ප්‍රශ්නයකි</b>. දර්ශනය ද පළමු පෙළ ප්‍රශ්න අසයි: යථාර්ථය යනු කුමක්ද? දැනුම යනු කුමක්ද? සුන්දරත්වය යනු කුමක්ද?</li>
+<li><b>පළමු පෙළ ප්‍රශ්නයක් පිළිබඳ ප්‍රශ්නයක්</b> <b>දෙවන පෙළ ප්‍රශ්නයකි</b> – එය <b>පාර-ප්‍රශ්නයක් (meta-question)</b> හෝ <b>“කතාව පිළිබඳ කතාව”</b> ලෙසද හැඳින්වේ.</li></ul>
+<table><tr><th>පළමු පෙළ (විද්‍යාව)</th><th>දෙවන පෙළ (විද්‍යා දර්ශනය)</th></tr>
+<tr><td>ජලයේ තාපාංකය කුමක්ද?</td><td>මිනුමක් “සත්‍ය” යැයි පැවසීමේ අර්ථය කුමක්ද?</td></tr>
+<tr><td>දුම්පානය පිළිකාවට හේතු වේද?</td><td>“හේතුවක්” යනු කුමක්ද? හේතුකාරකත්වය දැනගන්නේ කෙසේද?</td></tr>
+<tr><td>පරමාණුවක් සෑදී ඇත්තේ කුමකින්ද?</td><td>ඉලෙක්ට්‍රෝන වැනි නිරීක්ෂණය කළ නොහැකි දේ ඇත්තටම පවතීද?</td></tr></table>
+<p>සෑම විෂයයක්ම දර්ශනයෙන් වර්ධනය වූ නිසා, දර්ශනය දැන් ඒවා කෙරෙහි <b>මුරකරුවෙකු</b> ලෙස ක්‍රියා කරයි. මෙය “දෙවන පෙළ අධ්‍යයනය” යි.</p>`},
+{h:['7.5 Roles (conceptions) of philosophy of science','7.5 විද්‍යා දර්ශනයේ කාර්යභාරය'],
+en:`<ol><li><b>Formulation of worldviews</b> consistent with scientific findings, laws and theories.</li>
+<li><b>Uncovering the presuppositions and predispositions of the scientist</b> (philosophy aims to be presuppositionless).</li>
+<li><b>Clarification and analysis</b> of scientific theories and concepts so their usage is clear.</li>
+<li><b>Second-order role</b> – answering questions about the meaning of law, theory, explanation, the nature of scientific knowledge and the cognitive status of laws.</li></ol>`,
+si:`<ol><li>විද්‍යාත්මක සොයාගැනීම්, නියම හා න්‍යාය සමඟ අනුකූල <b>ලෝක දැක්ම් ගොඩනැගීම</b>.</li>
+<li><b>විද්‍යාඥයාගේ පූර්ව උපකල්පන සහ නැඹුරුතා හෙළි කිරීම</b>.</li>
+<li>විද්‍යාත්මක න්‍යාය සහ සංකල්පවල භාවිතය පැහැදිලි වන සේ ඒවා <b>පැහැදිලි කිරීම සහ විශ්ලේෂණය</b>.</li>
+<li><b>දෙවන පෙළ කාර්යභාරය</b> – නියමය, න්‍යාය, පැහැදිලි කිරීම, විද්‍යාත්මක දැනුමේ ස්වභාවය පිළිබඳ ප්‍රශ්නවලට පිළිතුරු දීම.</li></ol>`},
+{h:['7.6 Scope and seven characteristics','7.6 විෂය පථය සහ ලක්ෂණ හත'],
+en:`<p class="exam">Exam 2025 Q4(a) seven characteristics (28 marks), Q4(b) scope (32 marks)</p>
+<p><b>Scope:</b> philosophy of science covers a very broad range of scientific activities; its scope lies <b>within the subject matter of all sciences</b>. Philosophers of science do not do empirical research beyond learning about the sciences and their history. They ask: What is science? What is its purpose? How do we arrive at scientific truth?</p>
+<h4>Seven characteristics</h4>
+<ol><li><b>Clarifies scientific language and concepts</b> – “atom”, “molecule”, “wave–particle”, and what “explanation” means.</li>
+<li><b>Normative</b> – asks whether scientists’ methods and conclusions are <i>justified</i>.</li>
+<li>Gives a <b>clearer explanation of the activities</b> of the sciences.</li>
+<li>Studies the <b>history and progress</b> of science.</li>
+<li>Takes special interest in <b>concepts other disciplines take for granted</b>.</li>
+<li>Uses a <b>critical and evaluative approach</b>.</li>
+<li>Analyses the <b>effects of scientific inventions on man and society</b>.</li></ol>
+<p class="tip">Memory: <b>“Clever Nerds Explain History, Concepts, Critique & Society”</b>.</p>`,
+si:`<p class="exam">විභාග 2025 ප්‍ර.4(a) ලක්ෂණ හත (ලකුණු 28), ප්‍ර.4(b) විෂය පථය (ලකුණු 32)</p>
+<p><b>විෂය පථය:</b> විද්‍යා දර්ශනය ඉතා පුළුල් විද්‍යාත්මක ක්‍රියාකාරකම් පරාසයක් ආවරණය කරයි; එහි විෂය පථය <b>සියලු විද්‍යාවල විෂය කරුණු තුළ</b> පවතී. විද්‍යා දාර්ශනිකයන් විද්‍යාව හා එහි ඉතිහාසය ඉගෙනීමෙන් ඔබ්බට ආනුභවික පර්යේෂණ නොකරයි. ඔවුන් අසන්නේ: විද්‍යාව යනු කුමක්ද? එහි අරමුණ කුමක්ද? විද්‍යාත්මක සත්‍යයට ළඟා වන්නේ කෙසේද?</p>
+<h4>ලක්ෂණ හත</h4>
+<ol><li><b>විද්‍යාත්මක භාෂාව සහ සංකල්ප පැහැදිලි කරයි</b> – “පරමාණුව”, “අණුව”, “තරංග-අංශු”, සහ “පැහැදිලි කිරීම” යන්නෙහි අර්ථය.</li>
+<li><b>ප්‍රමිතිගත (Normative)</b> – විද්‍යාඥයන්ගේ ක්‍රම සහ නිගමන <i>සාධාරණීකරණය</i> කළ හැකිදැයි විමසයි.</li>
+<li>විද්‍යාවල <b>ක්‍රියාකාරකම් පිළිබඳ වඩාත් පැහැදිලි පැහැදිලි කිරීමක්</b> දෙයි.</li>
+<li>විද්‍යාවේ <b>ඉතිහාසය සහ ප්‍රගතිය</b> අධ්‍යයනය කරයි.</li>
+<li><b>අනෙකුත් විෂයයන් සුළුකොට සලකන සංකල්ප</b> කෙරෙහි විශේෂ උනන්දුවක් දක්වයි.</li>
+<li><b>විචාරාත්මක සහ ඇගයීම් ප්‍රවේශයක්</b> භාවිත කරයි.</li>
+<li><b>විද්‍යාත්මක සොයාගැනීම් මිනිසාට හා සමාජයට කරන බලපෑම</b> විශ්ලේෂණය කරයි.</li></ol>`},
+{h:['7.7 Logical positivism & the verification principle','7.7 තාර්කික ප්‍රත්‍යක්ෂවාදය සහ සත්‍යාපන මූලධර්මය'],
+en:`<p><b>Logical positivism</b> (later called <b>logical empiricism</b>; the Vienna Circle, 1920s–30s) had as its central thesis the <b>verification principle</b>:</p>
+<blockquote>Only statements verifiable through <b>direct observation</b> or <b>logical proof</b> are meaningful.</blockquote>
+<p>The meaning of a statement depends on its method of verification, which must rest on <b>sense experience</b>. Any proposition that cannot be verified by observation is <b>meaningless</b> (e.g. “God exists”, “murder is wrong” – neither true nor false, just meaningless).</p>
+<p><b>Its demise:</b> the principle came under severe criticism – (1) the principle itself cannot be verified by observation, so by its own test it is meaningless; (2) universal scientific laws (“all metals expand when heated”) can never be fully verified. <b>Karl Popper</b> replaced verification with <b>falsifiability</b> as the mark of science.</p>`,
+si:`<p><b>තාර්කික ප්‍රත්‍යක්ෂවාදය</b> (පසුව <b>තාර්කික අනුභූතිවාදය</b> ලෙස හැඳින්විණි; වියනා කවය, 1920–30 දශක) හි මූලික තේමාව වූයේ <b>සත්‍යාපන මූලධර්මය</b> යි:</p>
+<blockquote><b>සෘජු නිරීක්ෂණය</b> හෝ <b>තාර්කික සාධනය</b> මගින් සත්‍යාපනය කළ හැකි ප්‍රකාශ පමණක් අර්ථවත් වේ.</blockquote>
+<p>ප්‍රකාශයක අර්ථය එය සත්‍යාපනය කිරීමේ ක්‍රමය මත රඳා පවතින අතර එය <b>ඉන්ද්‍රිය අත්දැකීම</b> මත පදනම් විය යුතුය. නිරීක්ෂණයෙන් සත්‍යාපනය කළ නොහැකි ඕනෑම ප්‍රකාශයක් <b>අර්ථශූන්‍ය</b> වේ.</p>
+<p><b>එහි බිඳවැටීම:</b> (1) මූලධර්මයම නිරීක්ෂණයෙන් සත්‍යාපනය කළ නොහැකි බැවින් එහිම පරීක්ෂණයට අනුව එය අර්ථශූන්‍ය වේ; (2) විශ්වීය විද්‍යාත්මක නියම (“සියලු ලෝහ රත් කළ විට ප්‍රසාරණය වේ”) කිසිවිටෙක සම්පූර්ණයෙන් සත්‍යාපනය කළ නොහැක. <b>කාල් පොපර්</b> විද්‍යාවේ සලකුණ ලෙස සත්‍යාපනය වෙනුවට <b>අසත්‍යාපනීයතාව (falsifiability)</b> යෝජනා කළේය.</p>`}
+],
+keys:[['PoS = philosophical analysis & evaluation of scientific methods and concepts.','Not empirical – critical and reflective.','First-order “What is X?” vs second-order “talk about talk”.','Verification principle → criticised → Popper’s falsifiability.'],
+['විද්‍යා දර්ශනය = විද්‍යාත්මක ක්‍රම හා සංකල්ප දාර්ශනිකව විශ්ලේෂණය හා ඇගයීම.','ආනුභවික නොවේ – විචාරාත්මක හා ආවර්ජනාත්මක.','පළමු පෙළ “X යනු කුමක්ද?” සහ දෙවන පෙළ “කතාව පිළිබඳ කතාව”.','සත්‍යාපන මූලධර්මය → විවේචනය → පොපර්ගේ අසත්‍යාපනීයතාව.']]
+});
+
+UNITS.push({
+id:'logic', icon:'⚖️',
+title:['Logic, Arguments & Scientific Explanation','තර්කය, තර්ක සහ විද්‍යාත්මක පැහැදිලි කිරීම'],
+sub:['Premises & conclusion, deduction vs induction, modus tollens, fallacies, falsifiability, the DN model','පූර්ව ප්‍රකාශ සහ නිගමනය, අපෝහනය සහ ආගමනය, modus tollens, තර්කදෝෂ, අසත්‍යාපනීයතාව, DN ආකෘතිය'],
+sections:[
+{h:['8.1 Standard form of an argument','8.1 තර්කයක සම්මත ආකෘතිය'],
+en:`<p class="exam">Exam 2019 Q1 (20 marks)</p>
+<div class="arg">P1 …<br>P2 …<br>P3 …<br><hr>C ∴ …</div>
+<ul><li><b>P1, P2, P3 = Premises</b> – statements offered as reasons or evidence.</li>
+<li><b>C = Conclusion</b> – the claim the premises are meant to support.</li>
+<li>The line means <b>“therefore”</b>. The relationship is <b>inference</b>: the premises support (deductively: guarantee; inductively: make probable) the conclusion.</li></ul>
+<p><b>Conclusion indicators:</b> therefore, thus, hence, so, it follows that. <b>Premise indicators:</b> because, since, given that, for.</p>`,
+si:`<p class="exam">විභාග 2019 ප්‍ර.1 (ලකුණු 20)</p>
+<div class="arg">P1 …<br>P2 …<br>P3 …<br><hr>C ∴ …</div>
+<ul><li><b>P1, P2, P3 = පූර්ව ප්‍රකාශ (Premises)</b> – හේතු හෝ සාක්ෂි ලෙස ඉදිරිපත් කරන ප්‍රකාශ.</li>
+<li><b>C = නිගමනය (Conclusion)</b> – පූර්ව ප්‍රකාශ මගින් සනාථ කිරීමට අදහස් කරන ප්‍රකාශය.</li>
+<li>රේඛාවේ අර්ථය <b>“එබැවින්”</b>. සම්බන්ධතාව <b>අනුමානය (inference)</b> යි: පූර්ව ප්‍රකාශ නිගමනයට සහාය දෙයි (අපෝහනයේදී: සහතික කරයි; ආගමනයේදී: සම්භාව්‍ය කරයි).</li></ul>
+<p><b>නිගමන දර්ශක:</b> එබැවින්, එනිසා, ඒ අනුව. <b>පූර්ව ප්‍රකාශ දර්ශක:</b> මන්ද, නිසා, … බැවින්.</p>`},
+{h:['8.2 Deductive vs inductive arguments','8.2 අපෝහක සහ ආගමික තර්ක'],
+en:`<table><tr><th></th><th>Deductive (අපෝහනය)</th><th>Inductive (ආගමනය)</th></tr>
+<tr><td>Direction</td><td>General → particular</td><td>Particular observations → general</td></tr>
+<tr><td>Strength</td><td>If premises are true, conclusion is <b>necessarily</b> true</td><td>Conclusion is only <b>probable</b></td></tr>
+<tr><td>Evaluated as</td><td><b>Valid / invalid</b>; <b>sound</b> = valid + true premises</td><td><b>Strong / weak</b>; <b>cogent</b> = strong + true premises</td></tr>
+<tr><td>Example</td><td>All men are mortal. Socrates is a man. ∴ Socrates is mortal.</td><td>Every swan I have seen is white. ∴ All swans are white. (Black swans exist!)</td></tr></table>
+<p class="warn">Kahneman’s test: “All roses are flowers. Some flowers fade quickly. ∴ Some roses fade quickly.” – feels right but is <b>INVALID</b> (the fading flowers may not be roses).</p>`,
+si:`<table><tr><th></th><th>අපෝහක (Deductive)</th><th>ආගමික (Inductive)</th></tr>
+<tr><td>දිශාව</td><td>සාමාන්‍ය → විශේෂ</td><td>විශේෂ නිරීක්ෂණ → සාමාන්‍ය</td></tr>
+<tr><td>ශක්තිය</td><td>පූර්ව ප්‍රකාශ සත්‍ය නම් නිගමනය <b>අනිවාර්යයෙන්ම</b> සත්‍ය වේ</td><td>නිගමනය <b>සම්භාව්‍ය</b> පමණි</td></tr>
+<tr><td>ඇගයීම</td><td><b>වලංගු / අවලංගු</b>; <b>නිර්දෝෂ (sound)</b> = වලංගු + සත්‍ය පූර්ව ප්‍රකාශ</td><td><b>ශක්තිමත් / දුර්වල</b></td></tr>
+<tr><td>උදාහරණය</td><td>සියලු මිනිසුන් මරණීය වේ. සොක්‍රටීස් මිනිසෙකි. ∴ සොක්‍රටීස් මරණීය වේ.</td><td>මා දුටු සෑම හංසයෙක්ම සුදුය. ∴ සියලු හංසයන් සුදුය. (කළු හංසයන් සිටිති!)</td></tr></table>
+<p class="warn">කානමන්ගේ පරීක්ෂණය: “සියලු රෝස මල් වේ. සමහර මල් ඉක්මනින් මැලවේ. ∴ සමහර රෝස ඉක්මනින් මැලවේ.” – නිවැරදි සේ දැනුනද මෙය <b>අවලංගු</b> ය.</p>`},
+{h:['8.3 Worked examples from the 2019 paper','8.3 2019 ප්‍රශ්න පත්‍රයේ විසඳූ උදාහරණ'],
+en:`<p><b>(a) Dumbbells:</b></p><div class="arg">P1: I have never observed a torn muscle or serious injury from proper use of dumbbells.<hr>C: Dumbbell training is inherently safe.</div>
+<p>→ <b>Inductive</b>: it generalises from a limited set of personal observations; the conclusion could be false even if the premise is true.</p>
+<p><b>(b) Species:</b></p><div class="arg">P1: Species evolve into one another.<br>C1 (intermediate): Members of one species must give rise to members of another species.<hr>C2: Members of the second species must derive as variants of members of the first.</div>
+<p>→ <b>Deductive</b>: signalled by “it follows that”; if the premise is true the conclusion must be true – nothing new beyond the premise is added.</p>`,
+si:`<p><b>(a) ඩම්බෙල්ස්:</b></p><div class="arg">P1: ඩම්බෙල්ස් නිසි ලෙස භාවිතයෙන් මාංශ පේශි ඉරීමක් හෝ බරපතල තුවාලයක් මා කිසිදා දැක නැත.<hr>C: ඩම්බෙල් පුහුණුව ආවේණිකව ආරක්ෂිතයි.</div>
+<p>→ <b>ආගමික (Inductive)</b>: සීමිත පුද්ගලික නිරීක්ෂණවලින් සාමාන්‍යකරණය කරයි; පූර්ව ප්‍රකාශය සත්‍ය වුවද නිගමනය අසත්‍ය විය හැක.</p>
+<p><b>(b) විශේෂ:</b></p><div class="arg">P1: විශේෂ එකිනෙක බවට පරිණාමය වේ.<br>C1: එක් විශේෂයක සාමාජිකයන් වෙනත් විශේෂයක සාමාජිකයන් බිහි කළ යුතුය.<hr>C2: දෙවන විශේෂයේ සාමාජිකයන් පළමු විශේෂයේ ප්‍රභේද ලෙස ව්‍යුත්පන්න විය යුතුය.</div>
+<p>→ <b>අපෝහක (Deductive)</b>: “ඒ අනුව” (it follows that) මගින් සංඥා කෙරේ; පූර්ව ප්‍රකාශය සත්‍ය නම් නිගමනය අනිවාර්යයෙන් සත්‍ය වේ.</p>`},
+{h:['8.4 Conditional argument forms','8.4 කොන්දේසි සහිත තර්ක ආකෘති'],
+en:`<p class="exam">Exam 2019 Q3(a)</p>
+<table><tr><th>Name</th><th>Form</th><th>Status</th></tr>
+<tr><td><b>Modus Ponens</b> (affirming the antecedent)</td><td>If P then Q. P. ∴ Q.</td><td class="ok">Valid</td></tr>
+<tr><td><b>Modus Tollens</b> (denying the consequent)</td><td>If P then Q. Not Q. ∴ Not P.</td><td class="ok">Valid</td></tr>
+<tr><td><b>Converse error</b> (affirming the consequent)</td><td>If P then Q. Q. ∴ P.</td><td class="bad">Invalid (fallacy)</td></tr>
+<tr><td><b>Inverse error</b> (denying the antecedent)</td><td>If P then Q. Not P. ∴ Not Q.</td><td class="bad">Invalid (fallacy)</td></tr></table>
+<p>Example: “If it rains, the road is wet.” Road is wet ∴ it rained? – <b>converse error</b> (a water truck may have passed). Road is not wet ∴ it did not rain – <b>modus tollens</b>, valid.</p>
+<p><b>Why it matters for science:</b> a failed prediction refutes a hypothesis by <b>modus tollens</b> (If H then O; not O; ∴ not H). A successful prediction only <b>supports</b> H – concluding H is true would be the converse error. This is why science never “proves”.</p>`,
+si:`<p class="exam">විභාග 2019 ප්‍ර.3(a)</p>
+<table><tr><th>නම</th><th>ආකෘතිය</th><th>තත්ත්වය</th></tr>
+<tr><td><b>Modus Ponens</b> (පූර්වාංගය ස්ථාපනය)</td><td>P නම් Q. P. ∴ Q.</td><td class="ok">වලංගු</td></tr>
+<tr><td><b>Modus Tollens</b> (ඵලාංගය ප්‍රතික්ෂේප කිරීම)</td><td>P නම් Q. Q නොවේ. ∴ P නොවේ.</td><td class="ok">වලංගු</td></tr>
+<tr><td><b>ප්‍රතිලෝම දෝෂය – Converse error</b> (ඵලාංගය ස්ථාපනය)</td><td>P නම් Q. Q. ∴ P.</td><td class="bad">අවලංගු (තර්කදෝෂය)</td></tr>
+<tr><td><b>ප්‍රතිවර්ත දෝෂය – Inverse error</b> (පූර්වාංගය ප්‍රතික්ෂේප කිරීම)</td><td>P නම් Q. P නොවේ. ∴ Q නොවේ.</td><td class="bad">අවලංගු (තර්කදෝෂය)</td></tr></table>
+<p>උදා: “වැසි වැටේ නම් පාර තෙත් වේ.” පාර තෙත් ∴ වැසි වැටුණාද? – <b>converse error</b> (ජල ට්‍රක් රථයක් ගියා විය හැක). පාර තෙත් නැත ∴ වැසි නොවැටුණි – <b>modus tollens</b>, වලංගුයි.</p>
+<p><b>විද්‍යාවට වැදගත් වන්නේ ඇයි:</b> අසාර්ථක පුරෝකථනයක් <b>modus tollens</b> මගින් කල්පිතයක් ප්‍රතික්ෂේප කරයි. සාර්ථක පුරෝකථනයක් H ට <b>සහාය</b> පමණක් දෙයි – H සත්‍ය යැයි නිගමනය කිරීම converse error වේ. විද්‍යාව කිසිවිටෙක “ඔප්පු” නොකරන්නේ එබැවිනි.</p>`},
+{h:['8.5 Worked example: theories of vision','8.5 විසඳූ උදාහරණය: දර්ශන න්‍යාය'],
+en:`<p class="exam">Exam 2019 Q3(b): H1 Extramission (Plato – light comes OUT of the eye); H2 Intromission (Aristotle – the eye RECEIVES light).</p>
+<p><b>Test 2 – dark room, eyes open, cannot see:</b></p>
+<div class="arg">If H1 (eye emits its own light), then a person could see in a dark room.<br>The person cannot see in the dark room.<hr>∴ H1 is false. — <b>Modus Tollens</b> (valid) → H1 refuted.</div>
+<div class="arg">If H2 (light must enter from outside), then a person cannot see in a dark room.<br>The person cannot see.<hr>∴ H2 is true? — <b>Converse error</b> → H2 is <b>supported, not proved</b>.</div>
+<p><b>Test 1 – eyes tightly closed, cannot see:</b> both hypotheses predict this (closed lids block rays going out <i>or</i> coming in). Concluding either is true would be a converse error, so Test 1 <b>cannot discriminate</b> between H1 and H2. Test 2 is the decisive (crucial) test.</p>`,
+si:`<p class="exam">විභාග 2019 ප්‍ර.3(b): H1 බහිර්ගමන න්‍යාය (ප්ලේටෝ – ආලෝකය ඇසෙන් පිටතට යයි); H2 අන්තර්ගමන න්‍යාය (ඇරිස්ටෝටල් – ඇස ආලෝකය ලබාගනී).</p>
+<p><b>පරීක්ෂණය 2 – අඳුරු කාමරය, ඇස් ඇර ඇත, පෙනෙන්නේ නැත:</b></p>
+<div class="arg">H1 නම් (ඇස තමන්ගේම ආලෝකය නිකුත් කරයි), පුද්ගලයාට අඳුරු කාමරයක පෙනිය යුතුය.<br>පුද්ගලයාට අඳුරේ පෙනෙන්නේ නැත.<hr>∴ H1 අසත්‍යයි. — <b>Modus Tollens</b> (වලංගු) → H1 ප්‍රතික්ෂේප වේ.</div>
+<div class="arg">H2 නම් (ආලෝකය පිටතින් ඇතුළු විය යුතුය), අඳුරු කාමරයක පෙනෙන්නේ නැත.<br>පෙනෙන්නේ නැත.<hr>∴ H2 සත්‍යද? — <b>Converse error</b> → H2 ට <b>සහාය ලැබේ, ඔප්පු නොවේ</b>.</div>
+<p><b>පරීක්ෂණය 1 – ඇස් තදින් වසා ඇත, පෙනෙන්නේ නැත:</b> කල්පිත දෙකම මෙය පුරෝකථනය කරයි. එබැවින් පරීක්ෂණය 1ට H1 සහ H2 අතර <b>වෙන්කර හඳුනාගත නොහැක</b>. පරීක්ෂණය 2 තීරණාත්මක පරීක්ෂණයයි.</p>`},
+{h:['8.6 Scientific hypotheses, explanation & the DN model','8.6 විද්‍යාත්මක කල්පිත, පැහැදිලි කිරීම සහ DN ආකෘතිය'],
+en:`<p class="exam">Exam 2019 Q4</p>
+<p><b>Essential condition for a scientific hypothesis:</b> it must be <b>testable – falsifiable</b> (Karl Popper). There must be some possible observation that could show it to be false. “All swans are white” is scientific; “invisible fairies cause luck” is not.</p>
+<h4>Components of a scientific explanation</h4>
+<ul><li><b>Explanandum</b> – the phenomenon to be explained.</li>
+<li><b>Explanans</b> – what does the explaining: (a) <b>general laws</b> (L₁…Lₙ) and (b) <b>initial / antecedent conditions</b> (C₁…Cₖ).</li>
+<li>A <b>logical relation</b> – the explanandum must follow from the explanans; the explanans must be true and empirically testable.</li></ul>
+<h4>Deductive-Nomological (DN) model – Hempel & Oppenheim (1948)</h4>
+<div class="arg">L₁, L₂ … Lₙ (general laws)<br>C₁, C₂ … Cₖ (initial conditions)<hr>E (explanandum – deduced)</div>
+<p>“Nomological” = law-based (Greek <i>nomos</i> = law). Example: Law – metals expand when heated; Condition – this rail was heated by the sun; ∴ the rail expanded.</p>
+<p><b>Uses:</b> (1) <b>explaining</b> why events happen; (2) <b>predicting</b> future events (symmetry thesis – explanation and prediction have the same logical form); (3) <b>testing</b> theories – if the deduced prediction fails, a law or condition is wrong.</p>
+<p><b>Criticisms:</b> flagpole–shadow problem (asymmetry), and irrelevant laws can satisfy the form.</p>`,
+si:`<p class="exam">විභාග 2019 ප්‍ර.4</p>
+<p><b>විද්‍යාත්මක කල්පිතයක අත්‍යවශ්‍ය කොන්දේසිය:</b> එය <b>පරීක්ෂා කළ හැකි – අසත්‍යාපනය කළ හැකි (falsifiable)</b> විය යුතුය (කාල් පොපර්). එය අසත්‍ය බව පෙන්විය හැකි යම් නිරීක්ෂණයක් තිබිය යුතුය. “සියලු හංසයන් සුදුය” විද්‍යාත්මකයි; “නොපෙනෙන සුරංගනාවියන් වාසනාව ගෙනෙයි” විද්‍යාත්මක නොවේ.</p>
+<h4>විද්‍යාත්මක පැහැදිලි කිරීමක සංරචක</h4>
+<ul><li><b>Explanandum (පැහැදිලි කළ යුත්ත)</b> – පැහැදිලි කළ යුතු සංසිද්ධිය.</li>
+<li><b>Explanans (පැහැදිලි කරන්නා)</b> – (a) <b>සාමාන්‍ය නියම</b> සහ (b) <b>ආරම්භක කොන්දේසි</b>.</li>
+<li><b>තාර්කික සම්බන්ධය</b> – explanandum, explanans වෙතින් අනුගමනය විය යුතුය; explanans සත්‍ය හා ආනුභවිකව පරීක්ෂා කළ හැකි විය යුතුය.</li></ul>
+<h4>අපෝහක-නියාමික (DN) ආකෘතිය – හෙම්පල් සහ ඔපන්හයිම් (1948)</h4>
+<div class="arg">L₁, L₂ … Lₙ (සාමාන්‍ය නියම)<br>C₁, C₂ … Cₖ (ආරම්භක කොන්දේසි)<hr>E (explanandum – අපෝහනය කළ)</div>
+<p>“Nomological” = නියමය මත පදනම් (ග්‍රීක <i>nomos</i> = නීතිය). උදා: නියමය – ලෝහ රත් කළ විට ප්‍රසාරණය වේ; කොන්දේසිය – මෙම රේල් පීල්ල හිරු එළියෙන් රත් විය; ∴ රේල් පීල්ල ප්‍රසාරණය විය.</p>
+<p><b>භාවිත:</b> (1) සිදුවීම් සිදුවන්නේ ඇයිදැයි <b>පැහැදිලි කිරීම</b>; (2) අනාගත සිදුවීම් <b>පුරෝකථනය</b> (සමමිතික තේමාව); (3) න්‍යාය <b>පරීක්ෂා කිරීම</b> – අපෝහනය කළ පුරෝකථනය අසාර්ථක නම් නියමයක් හෝ කොන්දේසියක් වැරදිය.</p>`}
+],
+keys:[['Premises → conclusion; deductive = necessary, inductive = probable.','Modus tollens valid; affirming the consequent invalid.','Failed prediction refutes; success only supports.','Scientific hypothesis must be falsifiable (Popper).','DN model: laws + conditions ⟹ explanandum (Hempel).'],
+['පූර්ව ප්‍රකාශ → නිගමනය; අපෝහනය = අනිවාර්ය, ආගමනය = සම්භාව්‍ය.','Modus tollens වලංගු; ඵලාංගය ස්ථාපනය අවලංගු.','අසාර්ථක පුරෝකථනය ප්‍රතික්ෂේප කරයි; සාර්ථකත්වය සහාය පමණි.','විද්‍යාත්මක කල්පිතය අසත්‍යාපනය කළ හැකි විය යුතුය (පොපර්).','DN ආකෘතිය: නියම + කොන්දේසි ⟹ explanandum (හෙම්පල්).']]
+});
+
+UNITS.push({
+id:'critical', icon:'🧠',
+title:['Critical Thinking','විචාරාත්මක චින්තනය'],
+sub:['Definitions, Bloom’s six levels, thinking map, intellectual standards, activities','නිර්වචන, බ්ලූම්ගේ මට්ටම් හය, චින්තන සිතියම, බුද්ධිමය ප්‍රමිති, ක්‍රියාකාරකම්'],
+sections:[
+{h:['9.1 What is critical thinking?','9.1 විචාරාත්මක චින්තනය යනු කුමක්ද?'],
+en:`<p class="exam">Exam Nov 2023 Q1(c) (30 marks); 2025 Q5(b) “Provide some definitions” (40 marks)</p>
+<ul><li><b>R. Ennis:</b> “Reasonable, reflective thinking that is focused on deciding what to believe or do.”</li>
+<li><b>T. A. Angelo (1995):</b> intentional application of rational, higher-order thinking skills – analysis, synthesis, problem-recognition and problem-solving, inference and evaluation.</li>
+<li><b>Tim van Gelder:</b> thinking that helps you figure out whether you should believe some claim, and how strongly – “the art of being right”.</li>
+<li><b>Jenny Moon:</b> capacity to work with complex ideas, provide effective evidence to justify a reasonable judgement, attending to context.</li>
+<li><b>Jude Carroll:</b> a personally derived, evidence-based judgement.</li>
+<li><b>Centre for Critical Thinking (1996):</b> “thinking that assesses itself.”</li>
+<li><b>Anonymous (2002):</b> critical thinking is not simply being highly critical of everyone else’s thinking, but of your own.</li></ul>
+<p>It is <b>NOT</b> automatic response or intuition. Kahneman’s bat-and-ball puzzle (bat + ball = £1.10; bat costs £1 more) shows the “first response system” gives the intuitive wrong answer (10p); the right answer is <b>5p</b> – it takes conscious effort to check.</p>`,
+si:`<p class="exam">විභාග 2023 නොවැ. ප්‍ර.1(c) (ලකුණු 30); 2025 ප්‍ර.5(b) “නිර්වචන කිහිපයක්” (ලකුණු 40)</p>
+<ul><li><b>ආර්. එනිස්:</b> “කුමක් විශ්වාස කළ යුතුද හෝ කළ යුතුද යන්න තීරණය කිරීම කෙරෙහි යොමු වූ තාර්කික, ආවර්ජනාත්මක චින්තනය.”</li>
+<li><b>ටී. ඒ. ඇන්ජලෝ (1995):</b> විශ්ලේෂණය, සංශ්ලේෂණය, ගැටලු හඳුනාගැනීම හා විසඳීම, අනුමානය සහ ඇගයීම වැනි තාර්කික, ඉහළ මට්ටමේ චින්තන කුසලතා හේතුපූර්වකව යෙදීම.</li>
+<li><b>ටිම් වැන් ගෙල්ඩර්:</b> යම් ප්‍රකාශයක් විශ්වාස කළ යුතුද, කොතරම් දැඩිව විශ්වාස කළ යුතුද යන්න තීරණය කිරීමට උපකාරී චින්තනය – “නිවැරදි වීමේ කලාව”.</li>
+<li><b>ජෙනී මූන්:</b> සංකීර්ණ අදහස් සමඟ වැඩ කිරීමට, සාධාරණ විනිශ්චයක් සනාථ කිරීමට සාක්ෂි ඉදිරිපත් කිරීමට, සන්දර්භය සැලකිල්ලට ගැනීමට ඇති හැකියාව.</li>
+<li><b>ජූඩ් කැරොල්:</b> පුද්ගලිකව ගොඩනැගූ, සාක්ෂි පදනම් කරගත් විනිශ්චයක්.</li>
+<li><b>විචාරාත්මක චින්තන මධ්‍යස්ථානය (1996):</b> “තමන්ම තක්සේරු කරන චින්තනය.”</li>
+<li><b>නිර්නාමික (2002):</b> විචාරාත්මක චින්තනය යනු අන් අයගේ චින්තනය පමණක් නොව තමාගේම චින්තනය ද දැඩි ලෙස විමසා බැලීමයි.</li></ul>
+<p>එය ස්වයංක්‍රීය ප්‍රතිචාරයක් හෝ අන්තර්ඥානයක් <b>නොවේ</b>. කානමන්ගේ බැට්-බෝල් ප්‍රහේලිකාවේ (බැට් + බෝලය = £1.10; බැට් එක බෝලයට වඩා £1ක් වැඩිය) “පළමු ප්‍රතිචාර පද්ධතිය” මගින් වැරදි පිළිතුර (10p) ලැබේ; නිවැරදි පිළිතුර <b>5p</b> ය – පරීක්ෂා කිරීමට සවිඥානික උත්සාහයක් අවශ්‍යයි.</p>`},
+{h:['9.2 Bloom’s six levels of thinking','9.2 බ්ලූම්ගේ චින්තන මට්ටම් හය'],
+en:`<p class="exam">Exam 2025 Q5(a): State the six levels of thinking and briefly describe each (20 marks)</p>
+<table><tr><th>#</th><th>Level</th><th>Meaning</th><th>Verbs</th></tr>
+<tr><td>1</td><td><b>Remembering</b></td><td>Recall facts and information (mnemonics, acronyms)</td><td>list, name, identify, define, label</td></tr>
+<tr><td>2</td><td><b>Understanding</b></td><td>Explain ideas in own words (mind maps, key words)</td><td>summarise, discuss, distinguish, predict</td></tr>
+<tr><td>3</td><td><b>Applying</b></td><td>Use knowledge in new situations, problem-solving</td><td>apply, demonstrate, solve</td></tr>
+<tr><td>4</td><td><b>Analysing</b></td><td>Break down into parts; fact vs opinion; logic</td><td>analyse, explain, compare, classify</td></tr>
+<tr><td>5</td><td><b>Synthesising / Creating</b></td><td>Combine into new ideas; creativity, lateral thinking</td><td>design, invent, rewrite</td></tr>
+<tr><td>6</td><td><b>Evaluating</b></td><td>Judge value; check assumptions and bias</td><td>assess, recommend, justify, conclude</td></tr></table>
+<p class="note">The lecture lists them in this order (Evaluating is 6th). Revised Bloom (2001) places Creating at the top.</p>
+<p class="tip">Memory: <b>“Rabbits Under Apple Trees Eat Carrots”</b></p>`,
+si:`<p class="exam">විභාග 2025 ප්‍ර.5(a): චින්තන මට්ටම් හය සඳහන් කර ඒ එක් එක්ක කෙටියෙන් විස්තර කරන්න (ලකුණු 20)</p>
+<table><tr><th>#</th><th>මට්ටම</th><th>අර්ථය</th><th>ක්‍රියා පද</th></tr>
+<tr><td>1</td><td><b>සිහිපත් කිරීම (Remembering)</b></td><td>කරුණු සහ තොරතුරු මතක් කිරීම</td><td>ලැයිස්තුගත කරන්න, නම් කරන්න, නිර්වචනය කරන්න</td></tr>
+<tr><td>2</td><td><b>අවබෝධ කිරීම (Understanding)</b></td><td>අදහස් තමන්ගේම වචනවලින් පැහැදිලි කිරීම</td><td>සාරාංශ කරන්න, සාකච්ඡා කරන්න, පුරෝකථනය කරන්න</td></tr>
+<tr><td>3</td><td><b>යෙදීම (Applying)</b></td><td>නව අවස්ථාවල දැනුම භාවිත කිරීම</td><td>යොදන්න, පෙන්වන්න, විසඳන්න</td></tr>
+<tr><td>4</td><td><b>විශ්ලේෂණය (Analysing)</b></td><td>කොටස්වලට බෙදීම; කරුණු සහ මත; තර්කය</td><td>විශ්ලේෂණය, සංසන්දනය, වර්ගීකරණය</td></tr>
+<tr><td>5</td><td><b>සංශ්ලේෂණය / නිර්මාණය</b></td><td>නව අදහස් බවට ඒකාබද්ධ කිරීම; නිර්මාණශීලීත්වය</td><td>නිර්මාණය, සොයාගැනීම, නැවත ලිවීම</td></tr>
+<tr><td>6</td><td><b>ඇගයීම (Evaluating)</b></td><td>වටිනාකම විනිශ්චය කිරීම; උපකල්පන හා පක්ෂග්‍රාහීත්වය පරීක්ෂා</td><td>තක්සේරු, නිර්දේශ, සාධාරණීකරණය</td></tr></table>`},
+{h:['9.3 Fisher’s thinking map (analysis and evaluation)','9.3 ෆිෂර්ගේ චින්තන සිතියම'],
+en:`<p><b>Analysis</b> (1–4): 1) find the <b>Conclusion</b>; 2) find the <b>Reasons</b>; 3) find what is <b>Assumed</b>; 4) <b>Clarify</b> the meaning.</p>
+<p><b>Evaluation</b> (5–7): 5) are the reasons <b>Acceptable</b> (credibility of source)? 6) does the reasoning <b>Support</b> the conclusion; any <b>Other relevant considerations</b>? 7) your <b>Overall evaluation</b>.</p>
+<p class="tip">Use the “therefore” test to find conclusions.</p>`,
+si:`<p><b>විශ්ලේෂණය</b> (1–4): 1) <b>නිගමනය</b> සොයන්න; 2) <b>හේතු</b> සොයන්න; 3) <b>උපකල්පිත</b> දේ සොයන්න; 4) අර්ථය <b>පැහැදිලි කරන්න</b>.</p>
+<p><b>ඇගයීම</b> (5–7): 5) හේතු <b>පිළිගත හැකිද</b> (මූලාශ්‍රයේ විශ්වසනීයත්වය)? 6) තර්කය නිගමනයට <b>සහාය වේද</b>; <b>වෙනත් අදාළ කරුණු</b>? 7) ඔබේ <b>සමස්ත ඇගයීම</b>.</p>
+<p class="tip">නිගමන සොයාගැනීමට “එබැවින්” (therefore) පරීක්ෂණය භාවිත කරන්න.</p>`},
+{h:['9.4 Universal intellectual standards (Paul & Elder)','9.4 විශ්වීය බුද්ධිමය ප්‍රමිති'],
+en:`<p>Check thinking and writing against: <b>Clarity, Accuracy, Precision, Relevance, Depth, Breadth, Logic</b> (and ethics).</p>`,
+si:`<p>චින්තනය සහ ලිවීම මෙම ප්‍රමිතිවලට එරෙහිව පරීක්ෂා කරන්න: <b>පැහැදිලිභාවය, නිරවද්‍යතාව, නිශ්චිතභාවය, අදාළත්වය, ගැඹුර, පළල, තර්කානුකූලභාවය</b> (සහ ආචාරශීලීභාවය).</p>`},
+{h:['9.5 Ways of knowing & activities','9.5 දැනගැනීමේ ආකාර සහ ක්‍රියාකාරකම්'],
+en:`<p>Stages of development: <b>Absolute</b> (“just the facts”) → <b>Transitional</b> (“all opinions are equal”) → <b>Independent</b> (“every field has its own rules”) → <b>Contextual</b> (“I understand why I believe this and why others don’t”).</p>
+<p>Practise: <b>Summarise</b> (≤7 points), <b>Question</b> (3), <b>Propose</b> (3 agreements), <b>Critique</b> (2), <b>Find examples</b> (3). Tools: <b>argument maps, concept maps, mind maps, brainstorming</b> (divergent then convergent thinking – keep idea generation and judgement separate).</p>`,
+si:`<p>වර්ධන අවධි: <b>නිරපේක්ෂ</b> (“කරුණු පමණක් දෙන්න”) → <b>සංක්‍රාන්ති</b> (“සියලු මත සමානයි”) → <b>ස්වාධීන</b> (“සෑම ක්ෂේත්‍රයකටම තමන්ගේ නීති ඇත”) → <b>සන්දර්භීය</b> (“මා මෙය විශ්වාස කරන්නේ ඇයිද, අන් අය නොකරන්නේ ඇයිද මම දනිමි”).</p>
+<p>පුහුණුව: <b>සාරාංශ</b> (ලකුණු ≤7), <b>ප්‍රශ්න</b> (3), <b>යෝජනා</b> (එකඟ 3), <b>විවේචන</b> (2), <b>උදාහරණ</b> (3). මෙවලම්: <b>තර්ක සිතියම්, සංකල්ප සිතියම්, මනස් සිතියම්, මොළ කලඹීම</b> (අපසාරී පසුව අභිසාරී චින්තනය).</p>`}
+],
+keys:[['CT = reasonable reflective thinking about what to believe/do.','Bloom: Remember, Understand, Apply, Analyse, Synthesise, Evaluate.','Bat & ball = 5p: check your first response.','Standards: clarity, accuracy, precision, relevance, depth, breadth, logic.'],
+['CT = කුමක් විශ්වාස කළ යුතුද යන්න ගැන තාර්කික ආවර්ජනාත්මක චින්තනය.','බ්ලූම්: සිහිපත්, අවබෝධ, යෙදීම, විශ්ලේෂණ, සංශ්ලේෂණ, ඇගයීම.','බැට් සහ බෝලය = 5p: පළමු ප්‍රතිචාරය පරීක්ෂා කරන්න.','ප්‍රමිති: පැහැදිලි, නිරවද්‍ය, නිශ්චිත, අදාළ, ගැඹුර, පළල, තර්ක.']]
+});
+
+UNITS.push({
+id:'creative', icon:'💡',
+title:['Creative Thinking & De Bono’s DATT Tools','නිර්මාණශීලී චින්තනය සහ ඩි බොනෝගේ DATT මෙවලම්'],
+sub:['Creative vs critical skills, 10 Directed Attention Thinking Tools, PMI, SWOT, GAP','නිර්මාණශීලී හා විචාරාත්මක කුසලතා, අවධානය මෙහෙයවන මෙවලම් 10, PMI, SWOT, GAP'],
+sections:[
+{h:['10.1 Creative thinking skills','10.1 නිර්මාණශීලී චින්තන කුසලතා'],
+en:`<ol><li><b>Suspend judgment</b></li><li><b>Subjective</b> viewpoints</li><li><b>Divergence</b> (“another way of looking at it…”)</li><li><b>Abstract</b>, conceptual</li><li><b>Generative</b> (“here’s another idea”)</li><li><b>Associative</b> (“it’s like this…”)</li><li><b>Visual</b></li><li><b>Cooperative</b> (“yes, and…”)</li></ol>
+<p><b>Critical thinking skills:</b> observation, interpretation, analysis, inference, evaluation, explanation, meta-cognition (self-regulation).</p>
+<p>Creative = <i>generate</i> ideas (diverge); critical = <i>judge</i> ideas (converge). Good thinkers use both. Kekulé’s dream of a snake biting its tail led to the benzene ring.</p>`,
+si:`<ol><li><b>විනිශ්චය අත්හිටුවීම</b></li><li><b>ආත්මීය</b> දෘෂ්ටිකෝණ</li><li><b>අපසරණය</b> (“මෙය බලන තවත් ක්‍රමයක්…”)</li><li><b>වියුක්ත</b>, සංකල්පමය</li><li><b>උත්පාදක</b> (“මෙන්න තවත් අදහසක්”)</li><li><b>සහචාරී</b> (“එය මේ වගේ…”)</li><li><b>දෘශ්‍ය</b></li><li><b>සහයෝගී</b> (“ඔව්, සහ…”)</li></ol>
+<p><b>විචාරාත්මක චින්තන කුසලතා:</b> නිරීක්ෂණය, අර්ථකථනය, විශ්ලේෂණය, අනුමානය, ඇගයීම, පැහැදිලි කිරීම, පාර-සංජානනය.</p>
+<p>නිර්මාණශීලී = අදහස් <i>උත්පාදනය</i> (අපසරණය); විචාරාත්මක = අදහස් <i>විනිශ්චය</i> (අභිසරණය). හොඳ චින්තකයෝ දෙකම භාවිත කරති.</p>`},
+{h:['10.2 The ten DATT tools','10.2 DATT මෙවලම් දහය'],
+en:`<p class="exam">Exam 2025 Q5(c): List the Directed Attention Thinking Tools of Edward De Bono (48 marks)</p>
+<ol><li><b>C&S</b> – Consequences and Sequels: look ahead to the consequences of an action.</li>
+<li><b>PMI</b> – Plus, Minus, Interesting: consider all sides before deciding.</li>
+<li><b>RAD</b> – Recognize, Analyze, Divide: break a large concept into parts.</li>
+<li><b>CAF</b> – Consider All Factors.</li>
+<li><b>AGO</b> – Aims, Goals, Objectives.</li>
+<li><b>APC</b> – Alternatives, Possibilities, Choices.</li>
+<li><b>OPV</b> – Other People’s Views.</li>
+<li><b>KVI</b> – Key Values Involved.</li>
+<li><b>FIP</b> – First Important Priorities.</li>
+<li><b>DOCA</b> – Design/Decision, Outcome, Channels, Action.</li></ol>
+<p class="tip">Memory: <b>“C-P-R-C-A-A-O-K-F-D”</b> – “Cats Prefer Red Carpets; All Animals Obey Kind Feline Dancers.”</p>
+<p><b>Three keys to success:</b> Focus, Objectivity, Comprehensiveness.</p>`,
+si:`<p class="exam">විභාග 2025 ප්‍ර.5(c): එඩ්වඩ් ඩි බොනෝගේ DATT (Directed Attention Thinking Tools) ලැයිස්තුගත කරන්න (ලකුණු 48)</p>
+<ol><li><b>C&S</b> – ප්‍රතිවිපාක සහ අනුප්‍රතිවිපාක: ක්‍රියාවක ප්‍රතිඵල ඉදිරිය බලා විමසන්න.</li>
+<li><b>PMI</b> – ධන, ඍණ, සිත්ගන්නා: තීරණයකට පෙර සියලු පැතිකඩ සලකන්න.</li>
+<li><b>RAD</b> – හඳුනාගන්න, විශ්ලේෂණය කරන්න, බෙදන්න.</li>
+<li><b>CAF</b> – සියලු සාධක සලකන්න.</li>
+<li><b>AGO</b> – අරමුණු, ඉලක්ක, අභිප්‍රායන්.</li>
+<li><b>APC</b> – විකල්ප, හැකියාවන්, තේරීම්.</li>
+<li><b>OPV</b> – අන් අයගේ දෘෂ්ටිකෝණ.</li>
+<li><b>KVI</b> – ඇතුළත් ප්‍රධාන වටිනාකම්.</li>
+<li><b>FIP</b> – පළමු වැදගත් ප්‍රමුඛතා.</li>
+<li><b>DOCA</b> – සැලසුම/තීරණය, ප්‍රතිඵලය, නාලිකා, ක්‍රියාව.</li></ol>
+<p><b>සාර්ථකත්වයේ යතුරු තුන:</b> අවධානය (Focus), වාස්තවිකත්වය, සම්පූර්ණත්වය.</p>`},
+{h:['10.3 PMI in practice','10.3 PMI ප්‍රායෝගිකව'],
+en:`<p>PMI is useful for <b>assessment, choice and design</b>. Example – “Should the university make online lectures compulsory?”</p>
+<table><tr><th>Plus</th><th>Minus</th><th>Interesting</th></tr><tr><td>Flexible; recorded for revision</td><td>Poor internet in rural areas; less interaction</td><td>It would be interesting to see whether exam marks improve</td></tr></table>`,
+si:`<p>PMI <b>තක්සේරුව, තේරීම සහ සැලසුම්කරණය</b> සඳහා ප්‍රයෝජනවත් වේ. උදා – “විශ්වවිද්‍යාලය මාර්ගගත දේශන අනිවාර්ය කළ යුතුද?”</p>
+<table><tr><th>ධන (Plus)</th><th>ඍණ (Minus)</th><th>සිත්ගන්නා (Interesting)</th></tr><tr><td>නම්‍යශීලී; පුනරීක්ෂණයට පටිගත</td><td>ග්‍රාමීය ප්‍රදේශවල දුර්වල අන්තර්ජාලය; අඩු අන්තර්ක්‍රියා</td><td>විභාග ලකුණු වැඩිවේදැයි බැලීම සිත්ගන්නා සුළුයි</td></tr></table>`},
+{h:['10.4 SWOT and GAP analysis','10.4 SWOT සහ GAP විශ්ලේෂණය'],
+en:`<p><b>SWOT:</b> Strengths, Weaknesses (internal); Opportunities, Threats (external). <b>GAP:</b> the difference between the current state and the desired future state. <b>Systems thinking:</b> identify stakeholders and processes. <b>Strategic thinking:</b> find levers for a ripple effect (how, when, why, who).</p>
+<p><b>Opportunity-thinking problem solving:</b> define → redefine (state the problem in 5 ways) → generate data → generate ideas → choose → plan and act.</p>`,
+si:`<p><b>SWOT:</b> ශක්තීන්, දුර්වලතා (අභ්‍යන්තර); අවස්ථා, තර්ජන (බාහිර). <b>GAP:</b> වත්මන් තත්ත්වය සහ අපේක්ෂිත අනාගත තත්ත්වය අතර පරතරය. <b>පද්ධති චින්තනය:</b> පාර්ශවකරුවන් සහ ක්‍රියාවලි හඳුනාගැනීම. <b>උපායමාර්ගික චින්තනය:</b> රැල්ල ඇතිකිරීමට ලීවර සොයා ගැනීම.</p>
+<p><b>අවස්ථා-චින්තන ගැටලු විසඳීම:</b> නිර්වචනය → නැවත නිර්වචනය (ගැටලුව ආකාර 5කින්) → දත්ත → අදහස් → තේරීම → සැලසුම සහ ක්‍රියාව.</p>`}
+],
+keys:[['DATT = 10 tools: C&S, PMI, RAD, CAF, AGO, APC, OPV, KVI, FIP, DOCA.','Keys: Focus, Objectivity, Comprehensiveness.','Diverge (create) then converge (judge).'],
+['DATT = මෙවලම් 10: C&S, PMI, RAD, CAF, AGO, APC, OPV, KVI, FIP, DOCA.','යතුරු: අවධානය, වාස්තවිකත්වය, සම්පූර්ණත්වය.','අපසරණය (නිර්මාණය) පසුව අභිසරණය (විනිශ්චය).']]
+});
+
+UNITS.push({
+id:'mind', icon:'🧘',
+title:['Mindfulness','සිහිය (Mindfulness)'],
+sub:['Definition, why it matters, what it is not, MBSR, formal & informal practice','නිර්වචනය, වැදගත්කම, එය නොවන දේ, MBSR, විධිමත් හා අවිධිමත් පුහුණුව'],
+sections:[
+{h:['11.1 Definition and background','11.1 නිර්වචනය සහ පසුබිම'],
+en:`<blockquote>“Paying attention on purpose, in the present moment, non-judgementally.” – Jon Kabat-Zinn</blockquote>
+<ul><li>Roots in <b>Eastern, Buddhist philosophy</b> (sati); adapted into a secular 8-week programme, <b>MBSR</b> (Mindfulness-Based Stress Reduction), by Kabat-Zinn in the USA in <b>1979</b>, first in a hospital.</li>
+<li>The average person has an estimated <b>12,000–60,000 thoughts a day</b> – the mind is a great tool but overwhelms us if we cannot switch it off.</li>
+<li>Under threat we react with <b>fight, flight, freeze</b> or with <b>problem-solving</b> (closing the gap between how things are and should be); ruminative thinking often worsens the problem.</li></ul>`,
+si:`<blockquote>“අරමුණින්, වර්තමාන මොහොතේ, විනිශ්චයකින් තොරව අවධානය යොමු කිරීම.” – ජෝන් කබට්- සින්</blockquote>
+<ul><li>මූලය <b>නැගෙනහිර, බෞද්ධ දර්ශනයේ</b> (සති); 1979දී ඇමරිකාවේ කබට්-සින් විසින් සති 8ක ලෞකික වැඩසටහනක් වන <b>MBSR</b> (මානසික ආතතිය අඩු කිරීමේ සිහිය-පාදක වැඩසටහන) ලෙස අනුවර්තනය කරන ලදී.</li>
+<li>සාමාන්‍ය පුද්ගලයෙකුට දිනකට <b>සිතුවිලි 12,000–60,000ක්</b> ඇතැයි ඇස්තමේන්තු කෙරේ.</li>
+<li>තර්ජනයක් යටතේ අපි <b>සටන, පලායාම, ශීතකරණය</b> හෝ <b>ගැටලු විසඳීමෙන්</b> ප්‍රතිචාර දක්වමු; නැවත නැවත සිතීම බොහෝ විට ගැටලුව උග්‍ර කරයි.</li></ul>`},
+{h:['11.2 What mindfulness is and is not','11.2 සිහිය යනු කුමක්ද, නොවන්නේ කුමක්ද'],
+en:`<table><tr><th>Mindfulness IS</th><th>Mindfulness is NOT</th></tr>
+<tr><td>Stepping back from being lost in thought</td><td>Positive thinking</td></tr>
+<tr><td>Bringing attention fully to the present</td><td>A relaxation technique</td></tr>
+<tr><td>Observing with friendly curiosity</td><td>Going into a trance</td></tr>
+<tr><td>Non-judgmental acceptance of pleasant and unpleasant</td><td>Trying to blank the mind</td></tr></table>
+<p><b>Practice:</b> <i>formal</i> (body scan, mindful movement, sitting) and <i>informal</i> (daily life, e.g. mindful eating). <b>Benefits:</b> less worry about past/future, less self-criticism, more acceptance, wiser responses instead of habitual reactions.</p>
+<p><b>Link to philosophy of science:</b> mindfulness trains <b>non-judgemental observation</b> – the same attitude that supports objective observation and suspension of bias.</p>`,
+si:`<table><tr><th>සිහිය වන්නේ</th><th>සිහිය නොවන්නේ</th></tr>
+<tr><td>සිතුවිලිවල නැතිවීමෙන් ඉවතට පියවරක් තැබීම</td><td>ධනාත්මක චින්තනය</td></tr>
+<tr><td>අවධානය සම්පූර්ණයෙන් වර්තමානයට ගෙන ඒම</td><td>විවේක ක්‍රමයක්</td></tr>
+<tr><td>මිත්‍රශීලී කුතුහලයෙන් නිරීක්ෂණය</td><td>සමාධි/මෝහ තත්ත්වයකට පත්වීම</td></tr>
+<tr><td>සුවදායක හා අසුවදායක දේ විනිශ්චයකින් තොරව පිළිගැනීම</td><td>මනස හිස් කිරීමට උත්සාහ කිරීම</td></tr></table>
+<p><b>පුහුණුව:</b> <i>විධිමත්</i> (ශරීර පරිලෝකනය, සිහියෙන් චලනය, හිඳගෙන) සහ <i>අවිධිමත්</i> (එදිනෙදා ජීවිතයේ, උදා: සිහියෙන් ආහාර ගැනීම). <b>ප්‍රයෝජන:</b> අතීත/අනාගත ගැන අඩු කනස්සල්ල, අඩු ස්වයං-විවේචනය, වැඩි පිළිගැනීම.</p>
+<p><b>විද්‍යා දර්ශනය සමඟ සම්බන්ධය:</b> සිහිය <b>විනිශ්චයකින් තොර නිරීක්ෂණය</b> පුහුණු කරයි – වාස්තවික නිරීක්ෂණයට සහ පක්ෂග්‍රාහීත්වය අත්හිටුවීමට උපකාරී වන ආකල්පයම ය.</p>`}
+],
+keys:[['Mindfulness = attention on purpose, present moment, non-judgementally (Kabat-Zinn).','MBSR 1979; Buddhist roots.','Not relaxation, positive thinking or blanking the mind.'],
+['සිහිය = අරමුණින්, වර්තමානයේ, විනිශ්චයකින් තොරව අවධානය (කබට්-සින්).','MBSR 1979; බෞද්ධ මූලයන්.','විවේකය, ධනාත්මක චින්තනය හෝ මනස හිස් කිරීම නොවේ.']]
+});
+
+UNITS.push({
+id:'fgd', icon:'🗣️',
+title:['Focus Group Discussion (FGD)','කණ්ඩායම් සාකච්ඡා ක්‍රමය (FGD)'],
+sub:['A practical guide to planning, opening, moderating and closing a focus group','FGD සැලසුම්, ආරම්භය, මෙහෙයවීම සහ අවසන් කිරීම පිළිබඳ ප්‍රායෝගික මාර්ගෝපදේශය'],
+sections:[
+{h:['12.1 Before and opening','12.1 ආරම්භයට පෙර සහ ආරම්භය'],
+en:`<p>A <b>focus group discussion</b> is a guided group conversation used in qualitative research to gather opinions on a topic.</p>
+<p><b>Before:</b> develop a <b>topic guide</b>; choose a relaxed environment; arrange seating; check equipment.</p>
+<p><b>Opening:</b> introduce team; explain purpose; say participants are invited to share opinions; state duration; set <b>ground rules</b> (all responses valid – no right or wrong answers; stay on topic; speak openly; avoid detailed personal information; protect others’ privacy); participants introduce themselves; begin with a <b>non-threatening open-ended question</b>.</p>`,
+si:`<p><b>කණ්ඩායම් සාකච්ඡාව (FGD)</b> යනු ගුණාත්මක පර්යේෂණයේදී මාතෘකාවක් පිළිබඳ මත රැස් කිරීමට භාවිත වන මෙහෙයවූ කණ්ඩායම් සංවාදයකි.</p>
+<p><b>ආරම්භයට පෙර:</b> <b>මාතෘකා මාර්ගෝපදේශයක්</b> සකසන්න; ලිහිල් පරිසරයක් තෝරන්න; ආසන සකසන්න; උපකරණ පරීක්ෂා කරන්න.</p>
+<p><b>ආරම්භය:</b> කණ්ඩායම හඳුන්වන්න; අරමුණ පැහැදිලි කරන්න; කාලය සඳහන් කරන්න; <b>මූලික නීති</b> (සියලු පිළිතුරු වලංගුයි – හරි/වැරදි නැත; මාතෘකාවට සීමා වන්න; නිදහසේ කතා කරන්න; ගැඹුරු පුද්ගලික තොරතුරු වළකින්න; අන් අයගේ පෞද්ගලිකත්වය රකින්න); සහභාගිකයන් හඳුන්වා දෙන්න; <b>තර්ජනාත්මක නොවන විවෘත ප්‍රශ්නයකින්</b> ආරම්භ කරන්න.</p>`},
+{h:['12.2 During, do’s & don’ts, closing','12.2 සාකච්ඡා අතරතුර, කළ යුතු/නොයුතු දේ, අවසානය'],
+en:`<table><tr><th>Do</th><th>Don’t</th></tr>
+<tr><td>Moderate without participating</td><td>Read questions directly from the guide</td></tr>
+<tr><td>Ask open-ended questions; probe for clarity</td><td>Finish people’s sentences or assume</td></tr>
+<tr><td>Watch body language and non-verbal signals</td><td>Let one or two people dominate</td></tr>
+<tr><td>Redirect off-topic talk politely</td><td>Allow side discussions</td></tr>
+<tr><td>Balance participation (“Who else has something to say?”)</td><td>Take sides, challenge, or share your opinion</td></tr></table>
+<p><b>Closing:</b> summarise main points; ask for additional thoughts; thank the group; take notes of comments made after recording stops.</p>`,
+si:`<table><tr><th>කළ යුතු</th><th>නොකළ යුතු</th></tr>
+<tr><td>සහභාගී නොවී මෙහෙයවන්න</td><td>මාර්ගෝපදේශයෙන් ප්‍රශ්න කෙලින්ම කියවීම</td></tr>
+<tr><td>විවෘත ප්‍රශ්න අසන්න; පැහැදිලි කර ගැනීමට විමසන්න</td><td>අන් අයගේ වාක්‍ය අවසන් කිරීම හෝ උපකල්පන කිරීම</td></tr>
+<tr><td>ශරීර භාෂාව සහ වාචික නොවන සංඥා නිරීක්ෂණය</td><td>එක් දෙදෙනෙකුට ආධිපත්‍යය දීම</td></tr>
+<tr><td>මාතෘකාවෙන් බැහැර නම් ආචාරශීලීව යොමු කරන්න</td><td>පැති සාකච්ඡා ඉඩ දීම</td></tr>
+<tr><td>සහභාගිත්වය සමතුලිත කරන්න</td><td>පැත්තක් ගැනීම, අභියෝග කිරීම, තමන්ගේ මත පැවසීම</td></tr></table>
+<p><b>අවසානය:</b> ප්‍රධාන කරුණු සාරාංශ කරන්න; අමතර අදහස් විමසන්න; ස්තූති කරන්න; පටිගත කිරීම නැවතූ පසු කී දේ සටහන් කරන්න.</p>`}
+],
+keys:[['Topic guide, relaxed setting, ground rules.','Moderate, probe, balance, stay impartial.','Close with summary and thanks.'],
+['මාතෘකා මාර්ගෝපදේශය, ලිහිල් පරිසරය, මූලික නීති.','මෙහෙයවන්න, විමසන්න, සමතුලිත කරන්න, මධ්‍යස්ථව සිටින්න.','සාරාංශයක් සහ ස්තූතියෙන් අවසන් කරන්න.']]
+});
+
+window.GLOSS = [
+['A posteriori','පශ්චාත් සිද්ධ','Knowledge that depends on experience.','අත්දැකීම මත රඳා පවතින දැනුම.'],
+['Abduction','අපාකර්ෂණය','Inference to the best explanation.','හොඳම පැහැදිලි කිරීමට අනුමාන කිරීම.'],
+['Aesthetics','සෞන්දර්ය විද්‍යාව','Branch studying beauty and art.','සුන්දරත්වය හා කලාව අධ්‍යයනය කරන ශාඛාව.'],
+['Anecdotal evidence','පුද්ගලික කතා සාක්ෂි','Personal stories used as evidence; not a scientific study.','සාක්ෂි ලෙස යොදන පුද්ගලික කතා; විද්‍යාත්මක අධ්‍යයනයක් නොවේ.'],
+['Applied science','ව්‍යවහාරික විද්‍යාව','Uses scientific knowledge to solve practical problems.','ප්‍රායෝගික ගැටලු විසඳීමට විද්‍යාත්මක දැනුම යොදයි.'],
+['Argument','තර්කය','Premises offered in support of a conclusion.','නිගමනයකට සහාය දෙන පූර්ව ප්‍රකාශ.'],
+['Axiology','වටිනාකම් විභාගය','Study of values: ethics and aesthetics.','වටිනාකම් අධ්‍යයනය: ආචාර හා සෞන්දර්ය.'],
+['Baloney detection kit','බොරු හඳුනාගැනීමේ කට්ටලය','Sagan’s 10 questions for evaluating claims.','සාගන්ගේ ප්‍රකාශ ඇගයීමේ ප්‍රශ්න 10.'],
+['Basic science','ශුද්ධ විද්‍යාව','Research to increase knowledge, no immediate practical aim.','ක්ෂණික ප්‍රායෝගික අරමුණක් නැති දැනුම වර්ධන පර්යේෂණ.'],
+['Coherence test','සංගතතා පරීක්ෂණය','True if consistent with the system of accepted statements.','පිළිගත් ප්‍රකාශ පද්ධතිය සමඟ අනුකූල නම් සත්‍ය.'],
+['Conclusion','නිගමනය','The claim an argument supports.','තර්කයකින් සනාථ කරන ප්‍රකාශය.'],
+['Consensus','එකඟතාව','Agreement of the vast majority of experts.','විශේෂඥයන්ගේ අතිමහත් බහුතරයේ එකඟතාව.'],
+['Correspondence test','අනුරූපතා පරීක්ෂණය','True if it matches reality.','යථාර්ථයට ගැලපේ නම් සත්‍ය.'],
+['Deduction','අපෝහනය','Reasoning where true premises guarantee the conclusion.','සත්‍ය පූර්ව ප්‍රකාශ නිගමනය සහතික කරන තර්කනය.'],
+['DN model','DN ආකෘතිය','Deductive-nomological explanation: laws + conditions ⟹ event.','නියම + කොන්දේසි ⟹ සිදුවීම.'],
+['Empirical','ආනුභවික','Based on observation or experience.','නිරීක්ෂණ හෝ අත්දැකීම් මත පදනම් වූ.'],
+['Empiricism','අනුභූතිවාදය','Knowledge comes from experience (Locke).','දැනුම අත්දැකීමෙන් ලැබේ (ලොක්).'],
+['Epistemology','ඥාන විභාගය','Study of knowledge.','දැනුම අධ්‍යයනය.'],
+['Ethics','ආචාර විද්‍යාව','Study of moral right and wrong.','සදාචාරාත්මක හරි වැරදි අධ්‍යයනය.'],
+['Explanandum / Explanans','පැහැදිලි කළ යුත්ත / පැහැදිලි කරන්නා','The thing explained / what explains it.','පැහැදිලි කරන දේ / එය පැහැදිලි කරන දේ.'],
+['Falsifiability','අසත්‍යාපනීයතාව','Possibility of being shown false by observation (Popper).','නිරීක්ෂණයෙන් අසත්‍ය බව පෙන්විය හැකි බව (පොපර්).'],
+['First-order question','පළමු පෙළ ප්‍රශ්නය','Ordinary question “What is X?”','“X යනු කුමක්ද?” වැනි සාමාන්‍ය ප්‍රශ්නය.'],
+['Hypothesis','කල්පිතය','Testable educated guess.','පරීක්ෂා කළ හැකි දැනුමෙන් යුත් අනුමානය.'],
+['Induction','ආගමනය','Generalising from observations; conclusion only probable.','නිරීක්ෂණවලින් සාමාන්‍යකරණය; නිගමනය සම්භාව්‍ය පමණි.'],
+['Logic','තර්ක ශාස්ත්‍රය','Study of valid reasoning.','වලංගු තර්කනය අධ්‍යයනය.'],
+['Logical positivism','තාර්කික ප්‍රත්‍යක්ෂවාදය','Only verifiable statements are meaningful.','සත්‍යාපනය කළ හැකි ප්‍රකාශ පමණක් අර්ථවත්.'],
+['Metaphysics','පාරභෞතික විද්‍යාව','Study of being and reality.','පැවැත්ම හා යථාර්ථය අධ්‍යයනය.'],
+['Methodic doubt','ක්‍රමානුකූල සැකය','Descartes’ method of doubting everything uncertain.','අනිශ්චිත සියල්ල සැක කිරීමේ ඩෙකාට්ගේ ක්‍රමය.'],
+['Modus tollens','Modus tollens','If P then Q; not Q; so not P. Valid.','P නම් Q; Q නොවේ; ∴ P නොවේ. වලංගුයි.'],
+['Occam’s razor','ඔකම්ගේ දැළිපිහිය','Prefer the simplest adequate explanation.','සරලම ප්‍රමාණවත් පැහැදිලි කිරීම තෝරන්න.'],
+['Peer review','සම-සමාලෝචනය','Independent experts check a paper before publication.','ප්‍රකාශනයට පෙර ස්වාධීන විශේෂඥයන් පත්‍රිකාව පරීක්ෂා කිරීම.'],
+['Pragmatic test','ප්‍රායෝගික පරීක්ෂණය','True if it works.','ක්‍රියාත්මක වේ නම් සත්‍ය.'],
+['Premise','පූර්ව ප්‍රකාශය','A statement offered as a reason.','හේතුවක් ලෙස ඉදිරිපත් කරන ප්‍රකාශය.'],
+['Pseudo-science','ව්‍යාජ විද්‍යාව','Claims presented as science without meeting its standards.','විද්‍යාවේ ප්‍රමිති නොසපුරා විද්‍යාව ලෙස ඉදිරිපත් කරන ප්‍රකාශ.'],
+['Rationalism','බුද්ධිවාදය','Reason is the main source of knowledge (Descartes).','දැනුමේ ප්‍රධාන මූලාශ්‍රය බුද්ධියයි (ඩෙකාට්).'],
+['Scientific law','විද්‍යාත්මක නියමය','Statement describing regularities, repeatedly verified.','නැවත නැවත තහවුරු වූ නිත්‍යතා විස්තර කරන ප්‍රකාශය.'],
+['Scientific theory','විද්‍යාත්මක න්‍යාය','Well-supported explanation of many observations.','නිරීක්ෂණ රාශියක් පැහැදිලි කරන, හොඳින් සනාථ වූ පැහැදිලි කිරීම.'],
+['Second-order question','දෙවන පෙළ ප්‍රශ්නය','Question about a first-order question (meta-question).','පළමු පෙළ ප්‍රශ්නයක් පිළිබඳ ප්‍රශ්නය.'],
+['Tabula rasa','හිස් ලෑල්ල','Mind as blank slate at birth (Locke).','උපතේදී මනස හිස් ලෑල්ලක් (ලොක්).'],
+['Theory-laden','න්‍යාය-බර','Observation shaped by prior theory.','පෙර න්‍යාය මගින් හැඩගැසෙන නිරීක්ෂණය.'],
+['Verification principle','සත්‍යාපන මූලධර්මය','Meaning = method of verification.','අර්ථය = සත්‍යාපන ක්‍රමය.']
+];
+
+window.QUIZ = [
+{q:['Etymologically, “science” comes from the Latin word meaning…','“Science” යන වචනය ලතින් භාෂාවෙන් එන අර්ථය…'],o:[['knowledge','දැනුම'],['experiment','අත්හදා බැලීම'],['nature','ස්වභාවය'],['proof','සාධනය']],a:0},
+{q:['Which is NOT one of the three tests of truth?','සත්‍යයේ පරීක්ෂණ තුනට අයත් නොවන්නේ?'],o:[['Correspondence','අනුරූපතා'],['Coherence','සංගතතා'],['Pragmatic','ප්‍රායෝගික'],['Popularity','ජනප්‍රියතා']],a:3},
+{q:['The aims of science are…','විද්‍යාවේ අරමුණු…'],o:[['Explain, Predict, Discover, Control, Develop','පැහැදිලි, පුරෝකථන, සොයාගැනීම, පාලන, සංවර්ධන'],['Believe, Pray, Obey','විශ්වාස, යාච්ඤා, කීකරු'],['Remember, Apply, Create','සිහිපත්, යෙදීම, නිර්මාණ'],['Prove, Persuade, Profit','ඔප්පු, පෙළඹවීම, ලාභ']],a:0},
+{q:['“Philosophy” literally means…','“Philosophy” වචනාර්ථයෙන්…'],o:[['love of wisdom','ප්‍රඥාවට ප්‍රේමය'],['study of nature','ස්වභාවය අධ්‍යයනය'],['art of debate','විවාද කලාව'],['love to argue','තර්ක කිරීමට ප්‍රේමය']],a:0},
+{q:['“Everything is what it is” is the principle of…','“සෑම දෙයක්ම එය වන දෙයයි” යනු…'],o:[['Identity','අනන්‍යතාව'],['Non-contradiction','අවිරෝධතාව'],['Sufficient reason','ප්‍රමාණවත් හේතුව'],['Excluded middle','බහිෂ්කෘත මධ්‍යය']],a:0},
+{q:['Who devised the first method of logic?','තර්කනයේ ප්‍රථම ක්‍රමය නිර්මාණය කළේ?'],o:[['Socrates','සොක්‍රටීස්'],['Plato','ප්ලේටෝ'],['Zeno','සීනෝ'],['Aristotle','ඇරිස්ටෝටල්']],a:3},
+{q:['“How do we tell good from evil?” belongs to…','“යහපත අයහපතෙන් වෙන්කරන්නේ කෙසේද?” අයත් වන්නේ…'],o:[['Ethics','ආචාර විද්‍යාව'],['Epistemology','ඥාන විභාගය'],['Metaphysics','පාරභෞතික'],['Logic','තර්ක ශාස්ත්‍රය']],a:0},
+{q:['Descartes’ “I think, therefore I am” is a product of…','ඩෙකාට්ගේ “මම සිතමි, එබැවින් මම වෙමි” ඇතිවූයේ…'],o:[['methodic doubt','ක්‍රමානුකූල සැකයෙන්'],['experiments','අත්හදා බැලීම්වලින්'],['revelation','හෙළිදරව්වෙන්'],['tradition','සම්ප්‍රදායෙන්']],a:0},
+{q:['“What is X?” is a…','“X යනු කුමක්ද?” යනු…'],o:[['first-order question','පළමු පෙළ ප්‍රශ්නයකි'],['second-order question','දෙවන පෙළ ප්‍රශ්නයකි'],['rhetorical question','අලංකාර ප්‍රශ්නයකි'],['fallacy','තර්කදෝෂයකි']],a:0},
+{q:['If P then Q; Q; therefore P is…','P නම් Q; Q; ∴ P යනු…'],o:[['Modus ponens','Modus ponens'],['Modus tollens','Modus tollens'],['Converse error','ප්‍රතිලෝම දෝෂය'],['Sound','නිර්දෝෂ']],a:2},
+{q:['An essential condition for a hypothesis to be scientific is…','විද්‍යාත්මක කල්පිතයක අත්‍යවශ්‍ය කොන්දේසිය…'],o:[['falsifiability','අසත්‍යාපනීයතාව'],['popularity','ජනප්‍රියත්වය'],['being old','පැරණි වීම'],['religious approval','ආගමික අනුමැතිය']],a:0},
+{q:['A scientific theory is…','විද්‍යාත්මක න්‍යායක් යනු…'],o:[['a well-supported explanation of many observations','නිරීක්ෂණ රාශියක් පැහැදිලි කරන හොඳින් සනාථ වූ පැහැදිලි කිරීමකි'],['a wild guess','වල් අනුමානයකි'],['an unproven opinion','ඔප්පු නොකළ මතයකි'],['a law that failed','අසාර්ථක නියමයකි']],a:0},
+{q:['The bat-and-ball puzzle’s correct answer is…','බැට්-බෝල් ප්‍රහේලිකාවේ නිවැරදි පිළිතුර…'],o:[['10p','10p'],['5p','5p'],['15p','15p'],['1p','1p']],a:1},
+{q:['Which is the highest-order skill in Bloom’s list given in the notes?','සටහන්වල බ්ලූම් ලැයිස්තුවේ අවසාන මට්ටම…'],o:[['Remembering','සිහිපත් කිරීම'],['Applying','යෙදීම'],['Evaluating','ඇගයීම'],['Understanding','අවබෝධය']],a:2},
+{q:['Peer review involves…','සම-සමාලෝචනයට ඇතුළත් වන්නේ…'],o:[['independent experts checking a paper','ස්වාධීන විශේෂඥයන් පත්‍රිකාව පරීක්ෂා කිරීම'],['a public vote','මහජන ඡන්දයක්'],['the author’s friends','කතුවරයාගේ මිතුරන්'],['the media','මාධ්‍ය']],a:0},
+{q:['Logical positivism’s central thesis is the…','තාර්කික ප්‍රත්‍යක්ෂවාදයේ මූලික තේමාව…'],o:[['verification principle','සත්‍යාපන මූලධර්මය'],['golden rule','රන් නීතිය'],['uncertainty principle','අනිශ්චිතතා මූලධර්මය'],['Occam’s razor','ඔකම්ගේ දැළිපිහිය']],a:0},
+{q:['Mindfulness is…','සිහිය යනු…'],o:[['attention on purpose, in the present, non-judgementally','අරමුණින්, වර්තමානයේ, විනිශ්චයකින් තොර අවධානය'],['blanking the mind','මනස හිස් කිරීම'],['a trance','මෝහ තත්ත්වයක්'],['positive thinking','ධනාත්මක චින්තනය']],a:0},
+{q:['Who proposed “tabula rasa” and sensation + reflection?','“tabula rasa” සහ සංවේදනය + ආවර්ජනය යෝජනා කළේ?'],o:[['Locke','ලොක්'],['Descartes','ඩෙකාට්'],['Spinoza','ස්පිනෝසා'],['Leibniz','ලයිබ්නිට්ස්']],a:0},
+{q:['In an FGD the moderator should…','FGD එකකදී මෙහෙයවන්නා…'],o:[['stay impartial and balance participation','මධ්‍යස්ථව සිට සහභාගිත්වය සමතුලිත කළ යුතුය'],['share his opinion','තමන්ගේ මතය පැවසිය යුතුය'],['let one person dominate','එක් අයෙකුට ආධිපත්‍යය දිය යුතුය'],['read questions word for word','ප්‍රශ්න වචනයෙන් වචනය කියවිය යුතුය']],a:0}
+];
+
+window.PAPERS = [
+{t:['2019 – Feb/Mar (3 of 5 questions)','2019 – පෙබ/මාර්තු (ප්‍රශ්න 5න් 3ක්)'],qs:[
+['Q1. Standard representation of an argument: name P1…Pn and C; explain them (20).','ප්‍ර.1 තර්කයක සම්මත ආකෘතිය: P1…Pn සහ C නම් කර විස්තර කරන්න (20).','P = premises (reasons/evidence); C = conclusion (claim supported). “Therefore” line = inference. Deductive: guaranteed; inductive: probable. → Unit 8.1','P = පූර්ව ප්‍රකාශ; C = නිගමනය. රේඛාව = “එබැවින්” (අනුමානය). → පාඩම 8.1'],
+['Q2. Arrange arguments (a) dumbbells, (b) species into standard form; deductive or inductive? (20)','ප්‍ර.2 තර්ක (a),(b) සම්මත ආකෘතියට සකසන්න; අපෝහක/ආගමික? (20)','(a) Inductive – generalises from personal observations. (b) Deductive – conclusion follows necessarily from the premise (“it follows that”). → Unit 8.3','(a) ආගමික; (b) අපෝහක. → පාඩම 8.3'],
+['Q3. Modus tollens; converse error; vision tests as arguments (20).','ප්‍ර.3 Modus tollens; converse error; දර්ශන පරීක්ෂණ (20).','MT: If P→Q, ¬Q ∴ ¬P (valid). Converse error: If P→Q, Q ∴ P (invalid). Test 2 (dark room) refutes extramission by MT and only supports intromission. Test 1 fits both. → Unit 8.4–8.5','MT වලංගු; converse error අවලංගු. පරීක්ෂණය 2 H1 ප්‍රතික්ෂේප කරයි. → පාඩම 8.4–8.5'],
+['Q4. Essential condition of scientific hypothesis; components of explanation; DN method and uses (20).','ප්‍ර.4 කල්පිතයක අත්‍යවශ්‍ය කොන්දේසිය; පැහැදිලි කිරීමේ සංරචක; DN ක්‍රමය (20).','Falsifiable/testable. Explanandum + explanans (laws + initial conditions) + logical relation. DN: laws+conditions ⟹ event; uses: explain, predict, test. → Unit 8.6','අසත්‍යාපනීය. Explanandum + explanans. DN: explain, predict, test. → පාඩම 8.6'],
+['Q5. Is science a philosophy? Take a position and argue (20).','ප්‍ර.5 විද්‍යාව දර්ශනයක්ද? ස්ථාවරයක් ගෙන තර්ක කරන්න (20).','Marked on argument quality, not position. Standard form: P1 Philosophy = rational inquiry into first causes; P2 Science historically began as natural philosophy and uses reason + method; C: science is a branch (or: P2′ science relies on empirical testing which philosophy lacks → No). State the premises, show the link, anticipate an objection. → Units 4, 6, 7','ස්ථාවරය නොව තර්කයේ ගුණාත්මකභාවය ලකුණු ලබයි. පූර්ව ප්‍රකාශ, නිගමනය සහ විරෝධතාවකට පිළිතුරු සඳහන් කරන්න. → පාඩම 4, 6, 7']]},
+{t:['Jan/Feb 2023 (4 of 5)','2023 ජන/පෙබ (5න් 4ක්)'],qs:[
+['Q1(a) Fundamental, Basic and Applied science; (b) clarify 4 statements about science.','ප්‍ර.1 මූලික, ශුද්ධ, ව්‍යවහාරික විද්‍යා; විද්‍යාව පිළිබඳ ප්‍රකාශ 4ක් පැහැදිලි කරන්න.','See Unit 1.4 and 2.8.','පාඩම 1.4 සහ 2.8 බලන්න.'],
+['Q2 What is philosophy and its nature (100).','ප්‍ර.2 දර්ශනය සහ එහි ස්වභාවය (100).','Unit 4.1–4.3: philo+sophia; science of all things by first causes by natural light of reason; five aspects.','පාඩම 4.1–4.3'],
+['Q3 List and explain branches of philosophy.','ප්‍ර.3 දර්ශනයේ ශාඛා ලැයිස්තුගත කර විස්තර කරන්න.','Unit 5.1.','පාඩම 5.1'],
+['Q4 Social & political philosophy in the present global crisis.','ප්‍ර.4 වත්මන් ගෝලීය අර්බුදය හමුවේ සමාජ හා දේශපාලන දර්ශනය.','Unit 5.2.','පාඩම 5.2'],
+['Q5 Short notes: skills/methods; philosophy & religion; beauty; ethics; emerging philosophies.','ප්‍ර.5 කෙටි සටහන්.','Units 4.5, 5.3, 5.4, 5.5, 5.6.','පාඩම 4.5, 5.3–5.6']]},
+{t:['Nov/Dec 2023 (4 of 5)','2023 නොවැ/දෙසැ (5න් 4ක්)'],qs:[
+['Q1 (a) information growth diagram; (b) CONPTT; (c) critical thinking.','ප්‍ර.1 (a) තොරතුරු වර්ධන රූපය; (b) CONPTT; (c) විචාරාත්මක චින්තනය.','(a) Information about the world grows over time; transfer methods evolve from early man (speech, drawing, writing, print) to the modern world (digital networks), so perception of the world is shaped by available information. (b) Unit 1.5. (c) Unit 9.1.','(a) කාලයත් සමඟ තොරතුරු වර්ධනය; මුල් මිනිසාගේ සිට නූතන ලෝකය දක්වා සම්ප්‍රේෂණ ක්‍රම පරිණාමය. (b) 1.5 (c) 9.1'],
+['Q2 (a) three tests of truth; (b) aims of science; (c) characteristics of scientific facts.','ප්‍ර.2 (a) සත්‍ය පරීක්ෂණ 3; (b) අරමුණු; (c) කරුණු ලක්ෂණ.','Units 3.4, 1.7, 3.2.','පාඩම 3.4, 1.7, 3.2'],
+['Q3 (a) five aspects of nature of philosophy; (b) Descartes’ foundations; (c) branches.','ප්‍ර.3 (a) ස්වභාවයේ අංශ 5; (b) ඩෙකාට්; (c) ශාඛා.','Units 4.2, 6.3, 5.1.','පාඩම 4.2, 6.3, 5.1'],
+['Q4 Elaborate: university education; learning by thinking; the client of a university is knowledge.','ප්‍ර.4 විශ්වවිද්‍යාල අධ්‍යාපනය; සිතීමෙන් ඉගෙනීම; විශ්වවිද්‍යාලයේ සේවාදායකයා දැනුමයි.','Discuss with reasons and examples. (a) Degrees can narrow (specialisation) or widen (transferable thinking skills) – argue that critical thinking widens prospects. (b) Reflection (Dewey; “thinking about what one is doing”) turns experience into learning. (c) The university exists to create, preserve and transmit knowledge; students and society benefit through it.','හේතු හා උදාහරණ සමඟ සාකච්ඡා කරන්න.'],
+['Q5 Short notes: meaning, use, goal, importance of philosophy.','ප්‍ර.5 අර්ථය, ප්‍රයෝජනය, අරමුණ, වැදගත්කම.','Unit 4.1 and 4.4.','පාඩම 4.1, 4.4']]},
+{t:['Oct/Nov 2025 (Q1 MCQ + any 3)','2025 ඔක්/නොවැ (ප්‍ර.1 MCQ + තවත් 3)'],qs:[
+['Q1 MCQ (10 × 10): etymology a; holistic d; natural light of reason a; philosophy a science – organized body of knowledge d; Identity b; different – uses reason alone c; aesthetics b; ethics a; first logic – Aristotle d; good vs evil – ethics c.','ප්‍ර.1 MCQ: a, d, a, d, b, c, b, a, d, c (පිළිවෙලින්).','Answers derived from lecture notes – check against the marked key. See Units 4–5.','දේශන සටහන් අනුව ව්‍යුත්පන්න; සලකුණු කළ පිළිතුරු පත්‍රය සමඟ සසඳන්න.'],
+['Q2 Aims of science (explain, predict, discover, control, develop); scientific fact; characteristics.','ප්‍ර.2 අරමුණු; විද්‍යාත්මක කරුණ; ලක්ෂණ.','Units 1.7, 3.1, 3.2.','පාඩම 1.7, 3.1, 3.2'],
+['Q3 Philosophy of science; relationship to science.','ප්‍ර.3 විද්‍යා දර්ශනය; විද්‍යාව සමඟ සම්බන්ධය.','Units 7.1, 7.3.','පාඩම 7.1, 7.3'],
+['Q4 Seven characteristics; scope; first vs second-order questions.','ප්‍ර.4 ලක්ෂණ හත; විෂය පථය; පළමු/දෙවන පෙළ.','Units 7.6, 7.4.','පාඩම 7.6, 7.4'],
+['Q5 Six levels of thinking; definitions of CT; DATT tools.','ප්‍ර.5 චින්තන මට්ටම් හය; CT නිර්වචන; DATT.','Units 9.2, 9.1, 10.2.','පාඩම 9.2, 9.1, 10.2']]}
+];
+
+</script>
+<script>
+(function(){
+var L=function(a){return a};
+var $=function(s){return document.querySelector(s)};
+var store={get:function(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+var lang=store.get('lang','both');var done=store.get('done',{});
+var T=function(en,si){return lang==='si'?si:(lang==='en'?en:en+' / '+si)};
+function setLang(l){lang=l;store.set('lang',l);document.body.className=l;[].forEach.call(document.querySelectorAll('#langSeg button'),function(b){b.classList.toggle('on',b.dataset.l===l)});render()}
+document.querySelectorAll('#langSeg button').forEach(function(b){b.onclick=function(){setLang(b.dataset.l)}});
+$('#menuBtn').onclick=function(){$('#nav').classList.toggle('open')};
+var pages=[{id:'home'}].concat(UNITS.map(function(u,i){return {id:u.id,u:u,n:i+1}})).concat([{id:'glossary'},{id:'flash'},{id:'quiz'},{id:'papers'},{id:'cheat'}]);
+function route(){var h=(location.hash||'#home').slice(1);return pages.some(function(p){return p.id===h})?h:'home'}
+function go(id){location.hash=id;$('#nav').classList.remove('open');window.scrollTo(0,0)}
+window.addEventListener('hashchange',render);
+function navHtml(){var cur=route();var h='<a data-g="home" class="'+(cur==='home'?'on':'')+'">🏠 '+T('Home','මුල් පිටුව')+'</a><div class="grp">'+T('Lessons','පාඩම්')+'</div>';
+UNITS.forEach(function(u,i){h+='<a data-g="'+u.id+'" class="'+(cur===u.id?'on':'')+'">'+u.icon+' '+(i+1)+'. '+(lang==='si'?u.title[1]:u.title[0])+(done[u.id]?'<span class="done">✓</span>':'')+'</a>'});
+h+='<div class="grp">'+T('Practice','පුහුණුව')+'</div>';
+[['glossary','📖','A–Z Glossary','A–Z වචන මාලාව'],['flash','🃏','Flashcards','ෆ්ලෑෂ් කාඩ්'],['quiz','✅','Quiz','ප්‍රශ්නාවලිය'],['papers','📝','Past papers','පසුගිය ප්‍රශ්න පත්‍ර'],['cheat','⚡','Exam cheat-sheet','විභාග සාරාංශය']].forEach(function(x){h+='<a data-g="'+x[0]+'" class="'+(cur===x[0]?'on':'')+'">'+x[1]+' '+T(x[2],x[3])+'</a>'});
+return h}
+function bil(en,si,tag){return '<div class="lang en">'+en+'</div><div class="lang si">'+si+'</div>'}
+function pct(){var n=0;UNITS.forEach(function(u){if(done[u.id])n++});return Math.round(100*n/UNITS.length)}
+function home(){var h='<div class="hero"><h2>Philosophy of Science A–Z</h2><p>විද්‍යා දර්ශනය A–Z</p><p>Self-study course for IDC 1201 · Rajarata University of Sri Lanka. '+UNITS.length+' lessons, glossary, flashcards, quiz and past-paper guide in English &amp; සිංහල.</p></div>';
+h+='<div class="card"><b>'+T('Your progress','ඔබේ ප්‍රගතිය')+': '+pct()+'%</b><div class="bar"><i style="width:'+pct()+'%"></i></div><span class="small">'+T('Tick “mark complete” at the end of each lesson. Saved in this browser.','සෑම පාඩමකම අවසානයේ “සම්පූර්ණයි” ලකුණු කරන්න. මෙම බ්‍රවුසරයේ සුරැකේ.')+'</span></div>';
+h+='<h3>'+T('Suggested study path','යෝජිත ඉගෙනුම් මාර්ගය')+'</h3><div class="grid">';
+UNITS.forEach(function(u,i){h+='<div class="tile" data-g="'+u.id+'"><span>'+T('Lesson','පාඩම')+' '+(i+1)+'</span><b>'+u.icon+' '+(lang==='si'?u.title[1]:u.title[0])+(done[u.id]?' ✓':'')+'</b><span>'+(lang==='si'?u.sub[1]:u.sub[0])+'</span></div>'});
+h+='</div><div class="card"><h3>'+T('How to study','ඉගෙන ගන්නේ කෙසේද')+'</h3><ol><li>'+T('Read a lesson; use the language switch at the top.','පාඩමක් කියවන්න; ඉහළ භාෂා ස්විචය භාවිත කරන්න.')+'</li><li>'+T('Revise “Key points” boxes.','“ප්‍රධාන කරුණු” කොටු නැවත කියවන්න.')+'</li><li>'+T('Drill the glossary with flashcards.','ෆ්ලෑෂ් කාඩ් මගින් වචන මාලාව පුහුණු වන්න.')+'</li><li>'+T('Take the quiz, then attempt past papers in writing.','ප්‍රශ්නාවලියට පිළිතුරු දී, පසුගිය ප්‍රශ්න පත්‍රවලට ලිඛිතව පිළිතුරු දෙන්න.')+'</li></ol></div>';
+return h}
+function unit(p){var u=p.u,h='<h2 class="t">'+u.icon+' '+p.n+'. '+(lang==='si'?u.title[1]:u.title[0])+'</h2><p class="sub">'+(lang==='si'?u.sub[1]:u.sub[0])+'</p>';
+u.sections.forEach(function(s){h+='<section class="card"><h3>'+(lang==='si'?s.h[1]:s.h[0])+'</h3>'+bil(s.en,s.si)+'</section>'});
+var k=u.keys;h+='<div class="keys"><h3>🔑 '+T('Key points','ප්‍රධාන කරුණු')+'</h3>';
+if(lang!=='si'){h+='<ul>'+k[0].map(function(x){return '<li>'+x+'</li>'}).join('')+'</ul>'}
+if(lang!=='en'){h+='<ul lang="si">'+k[1].map(function(x){return '<li>'+x+'</li>'}).join('')+'</ul>'}
+h+='</div><div class="row"><button class="btn" id="mk">'+(done[u.id]?'✓ '+T('Completed','සම්පූර්ණයි'):T('Mark complete','සම්පූර්ණයි ලකුණු කරන්න'))+'</button>';
+var i=p.n-1;if(i>0)h+='<button class="btn alt" data-g="'+UNITS[i-1].id+'">← '+T('Previous','පෙර')+'</button>';
+h+='<button class="btn alt" data-g="'+(i<UNITS.length-1?UNITS[i+1].id:'quiz')+'">'+T('Next','ඊළඟ')+' →</button></div>';return h}
+function glossary(){var h='<h2 class="t">📖 '+T('A–Z Glossary','A–Z වචන මාලාව')+'</h2><p class="sub">'+GLOSS.length+' '+T('terms','පද')+'</p><input type="search" id="gq" placeholder="'+T('Search…','සොයන්න…')+'"><div id="gl"></div>';return h}
+function glList(q){q=(q||'').toLowerCase();var out='',last='';GLOSS.filter(function(g){return !q||g.join(' ').toLowerCase().indexOf(q)>-1}).forEach(function(g){var c=g[0][0].toUpperCase();if(c!==last){out+='<h3 style="color:var(--acc);margin:18px 0 4px">'+c+'</h3>';last=c}
+out+='<div class="card" style="margin:6px 0;padding:10px 14px"><b>'+g[0]+'</b> · <span lang="si">'+g[1]+'</span><br>'+(lang!=='si'?'<span>'+g[2]+'</span>':'')+(lang==='both'?'<br>':'')+(lang!=='en'?'<span lang="si">'+g[3]+'</span>':'')+'</div>'});return out||'<p>—</p>'}
+var fi=0,fshuffle=null;
+function flash(){var h='<h2 class="t">🃏 '+T('Flashcards','ෆ්ලෑෂ් කාඩ්')+'</h2><p class="sub">'+T('Click the card to flip.','කාඩ්පත පෙරළීමට ක්ලික් කරන්න.')+'</p><div id="fcw"></div><div class="row" style="justify-content:center"><button class="btn alt" id="fp">←</button><span id="fn" class="small"></span><button class="btn alt" id="fn2">→</button><button class="btn" id="fs">🔀 '+T('Shuffle','අහඹු')+'</button></div>';return h}
+function fcDraw(){var order=fshuffle||GLOSS.map(function(_,i){return i});var g=GLOSS[order[fi]];$('#fcw').innerHTML='<div class="fc" id="fc"><div><section><h3 style="margin:0">'+g[0]+'</h3>'+(lang!=='en'?'<p lang="si">'+g[1]+'</p>':'')+'</section><section class="back">'+(lang!=='si'?'<p>'+g[2]+'</p>':'')+(lang!=='en'?'<p lang="si">'+g[3]+'</p>':'')+'</section></div></div>';$('#fc').onclick=function(){this.classList.toggle('flip')};$('#fn').textContent=(fi+1)+' / '+GLOSS.length}
+var qi=0,qs=0,qa=false;
+function quiz(){if(qi>=QUIZ.length){return '<h2 class="t">✅ '+T('Result','ප්‍රතිඵලය')+'</h2><div class="card"><h3>'+qs+' / '+QUIZ.length+'</h3><p>'+(qs>=QUIZ.length*0.8?T('Excellent!','විශිෂ්ටයි!'):qs>=QUIZ.length*0.5?T('Good – revise the weak lessons.','හොඳයි – දුර්වල පාඩම් නැවත කියවන්න.'):T('Keep studying – re-read the lessons.','දිගටම ඉගෙන ගන්න – පාඩම් නැවත කියවන්න.'))+'</p><button class="btn" id="qr">'+T('Try again','නැවත උත්සාහ කරන්න')+'</button></div>'}
+var q=QUIZ[qi];var h='<h2 class="t">✅ '+T('Quiz','ප්‍රශ්නාවලිය')+'</h2><p class="sub">'+T('Question','ප්‍රශ්නය')+' '+(qi+1)+' / '+QUIZ.length+' · '+T('Score','ලකුණු')+' '+qs+'</p><div class="card"><h3>'+(lang==='si'?q.q[1]:lang==='en'?q.q[0]:q.q[0]+'<br><span lang="si">'+q.q[1]+'</span>')+'</h3>';
+q.o.forEach(function(o,i){h+='<button class="opt" data-o="'+i+'">'+(lang==='si'?o[1]:lang==='en'?o[0]:o[0]+' / '+o[1])+'</button>'});return h+'</div>'}
+function papers(){var h='<h2 class="t">📝 '+T('Past papers','පසුගිය ප්‍රශ්න පත්‍ර')+'</h2><p class="sub">'+T('Attempt each question in writing first, then open the guide. Papers from 2019, Jan 2023, Nov 2023 and 2025.','මුලින් ලිඛිතව පිළිතුරු දී, පසුව මඟපෙන්වීම විවෘත කරන්න.')+'</p>';
+PAPERS.forEach(function(p){h+='<div class="card"><h3>'+(lang==='si'?p.t[1]:p.t[0])+'</h3>';p.qs.forEach(function(x){h+='<details><summary>'+(lang==='si'?x[1]:x[0])+'</summary>'+(lang!=='si'?'<p>'+x[2]+'</p>':'')+(lang!=='en'?'<p lang="si">'+x[3]+'</p>':'')+'</details>'});h+='</div>'});
+h+='<p class="small">'+T('These are study guides built from the lecture notes, not official marking schemes.','මේවා දේශන සටහන් මත පදනම් වූ අධ්‍යයන මඟපෙන්වීම් මිස නිල ලකුණු දීමේ පටිපාටි නොවේ.')+'</p>';return h}
+function cheat(){var h='<h2 class="t">⚡ '+T('Exam cheat-sheet','විභාග සාරාංශය')+'</h2><p class="sub">'+T('All memory aids and high-frequency answers in one place.','සියලු මතක සටහන් සහ නිතර ඇසෙන පිළිතුරු එක තැනකින්.')+'</p>';
+var rows=[['CONPTT','Concreteness, Objectivity, Neutrality, Publicity, Testability, Tentativeness','1.5'],['Aims of science','Explain, Predict, Discover, Control, Develop','1.7'],['Truth tests','Correspondence, Coherence, Pragmatic','3.4'],['Fact (7)','Exist, Observable, Verifiable, Measurable, Communicable, Generalizable, Predictable','3.2'],['Philosophy (5 aspects)','Science · of all things · first causes · natural light of reason · from wonder/doubt','4.2'],['Branches','Metaphysics, Epistemology, Axiology (Ethics, Aesthetics), Logic, Social/Political','5.1'],['Descartes (4 rules)','Evidence, Analysis, Synthesis, Enumeration','6.3'],['Bacon’s distempers','Fantastical, Delicate, Contentious','6.2'],['Bloom (6)','Remember, Understand, Apply, Analyse, Synthesise, Evaluate','9.2'],['DATT (10)','C&S, PMI, RAD, CAF, AGO, APC, OPV, KVI, FIP, DOCA','10.2'],['Valid forms','Modus ponens ✔, Modus tollens ✔, Converse ✘, Inverse ✘','8.4']];
+h+='<table><tr><th>Topic</th><th>Answer</th><th>'+T('Lesson','පාඩම')+'</th></tr>';rows.forEach(function(r){h+='<tr><td><b>'+r[0]+'</b></td><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>'});return h+'</table>'}
+function render(){var id=route();$('#nav').innerHTML=navHtml();var m=$('#main'),p=pages.filter(function(x){return x.id===id})[0],h='';
+if(id==='home')h=home();else if(p.u)h=unit(p);else if(id==='glossary')h=glossary();else if(id==='flash')h=flash();else if(id==='quiz')h=quiz();else if(id==='papers')h=papers();else h=cheat();
+m.innerHTML=h;
+m.querySelectorAll('[data-g]').forEach(function(e){e.onclick=function(){go(e.dataset.g)}});$('#nav').querySelectorAll('[data-g]').forEach(function(e){e.onclick=function(){go(e.dataset.g)}});
+if(p&&p.u){$('#mk').onclick=function(){done[p.id]=!done[p.id];store.set('done',done);render()}}
+if(id==='glossary'){$('#gl').innerHTML=glList('');$('#gq').oninput=function(){$('#gl').innerHTML=glList(this.value)}}
+if(id==='flash'){fcDraw();$('#fp').onclick=function(){fi=(fi+GLOSS.length-1)%GLOSS.length;fcDraw()};$('#fn2').onclick=function(){fi=(fi+1)%GLOSS.length;fcDraw()};$('#fs').onclick=function(){var a=GLOSS.map(function(_,i){return i});for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t}fshuffle=a;fi=0;fcDraw()}}
+if(id==='quiz'){qa=false;var r=$('#qr');if(r)r.onclick=function(){qi=0;qs=0;render()};m.querySelectorAll('.opt').forEach(function(b){b.onclick=function(){if(qa)return;qa=true;var c=QUIZ[qi].a,i=+b.dataset.o;if(i===c)qs++;m.querySelectorAll('.opt').forEach(function(x,k){if(k===c)x.classList.add('right');else if(k===i)x.classList.add('wrong')});var nb=document.createElement('button');nb.className='btn';nb.textContent=T('Next','ඊළඟ')+' →';nb.onclick=function(){qi++;render()};m.appendChild(nb)}})}}
+setLang(lang);
+})();
+</script>
 </body>
 </html>
