@@ -62,10 +62,14 @@ ${LANG[c.lang] || LANG.en}
 STUDENT DATA:
 ${ctx()}`;
 }
+function sysRelax() {
+  const c = cfg();
+  return `You are a gentle mindfulness guide inside a study planner app for ${c.name || "a student"}, a university student. Be warm, calm and brief. Plain text with short bullet points, no medical advice. ${LANG[c.lang] || LANG.en}`;
+}
 const PROMPT = {
   tomorrow: () => "Make my plan for TOMORROW. Give: 1) the one top priority, 2) a time-blocked schedule around my classes (include Pomodoro sessions for specific tasks/exam prep, meals and a break), 3) what to prepare tonight, 4) one short motivating line. Max ~220 words.",
   today: () => "Plan the REST OF TODAY from the current time. Give a time-blocked plan around what is left today, which tasks to do first with Pomodoro counts, and when to stop and rest. Max ~200 words.",
-  relax: () => "I need a short mind-relax moment. Give: 1) a 1-minute guided breathing or grounding exercise step by step, 2) a calm, reassuring message about my current workload (do not list my tasks), 3) one tiny self-care action I can do now. Gentle tone, ~130 words.",
+  relax: () => "Give me a short, calming study-break moment: 1) a 1-minute guided breathing or grounding exercise, step by step, 2) a kind, reassuring message about studying, 3) one tiny self-care action to do right now. About 120 words.",
   think: t => t ? `Here is what is on my mind:\n"""${t.slice(0, 2000)}"""\nHelp me think it through: briefly reflect what you hear, ask 2 good questions, then suggest 2–3 small next steps. ~180 words.`
     : "Give me 3 short reflective journaling questions for today based on my situation, plus one small insight about how my week is going. ~120 words.",
   exam: () => "Make a day-by-day study plan from today until my next exam(s), with Pomodoro counts per day, a revision day before each exam, and 4 study techniques that suit these subjects. If there are no exams, plan the most urgent deadlines instead. Max ~250 words.",
@@ -135,7 +139,8 @@ async function gemini(prompt, system, history = [], opt = {}) {
   if (outer) { if (outer.aborted) ctl.abort(); else outer.addEventListener("abort", () => ctl.abort(), { once: true }); }
   const to = setTimeout(() => { timedOut = true; ctl.abort(); }, opt.timeout || 60000);
   const make = (m, think) => { const gc = { temperature: 0.8, maxOutputTokens: 4096 }, tc = think && thinkCfg(m); if (tc) gc.thinkingConfig = tc;
-    return { systemInstruction: { parts: [{ text: system }] }, contents: [...history, { role: "user", parts: [{ text: prompt }] }], generationConfig: gc }; };
+    return { systemInstruction: { parts: [{ text: system }] }, contents: [...history, { role: "user", parts: [{ text: prompt }] }], generationConfig: gc,
+      safetySettings: ["HARASSMENT", "HATE_SPEECH", "SEXUALLY_EXPLICIT", "DANGEROUS_CONTENT"].map(c => ({ category: "HARM_CATEGORY_" + c, threshold: "BLOCK_ONLY_HIGH" })) }; };
   let model = c.model || c.autoModel || "gemini-2.5-flash", think = true, last = "";
   const tried = new Set(), busyMsg = [];
   const nextModel = async () => { tried.add(model); let list = []; try { list = await modelList(c.key); } catch { } list = [...list, "gemini-2.5-flash", "gemini-2.5-flash-lite"];
@@ -251,14 +256,16 @@ async function run(mode, extra) {
   let text = "", off = false;
   try {
     if (!cfg().key || !navigator.onLine) throw new Error("OFFLINE");
-    text = await gemini(PROMPT[mode](extra), sys(), [], { signal: A.ctl.signal, onText: live, onSwitch: sw });
+    const go = () => gemini(PROMPT[mode](extra), mode === "relax" ? sysRelax() : sys(), [], { signal: A.ctl.signal, onText: live, onSwitch: sw });
+    try { text = await go(); }
+    catch (e1) { if (mode === "relax" && /safety|declin|cut off|empty|took too long/i.test(e1.message || "")) { A.live = ""; text = await go(); } else throw e1; }
   } catch (e) {
     if (e.message === "STOPPED") {
       A.loading = false; A.ctl = null;
       if (A.live) { A.out = A.live + "\n\n_(stopped)_"; A.off = false; } else toast("Stopped");
       A.live = ""; return rerender();
     }
-    if (e.message !== "OFFLINE") A.err = e.message;
+    A.why = ""; if (e.message !== "OFFLINE") { if (mode === "relax") A.why = e.message; else A.err = e.message; }
     text = offline(mode, extra); off = true;
   }
   A.out = text; A.off = off; A.loading = false; A.ctl = null; A.live = "";
@@ -319,7 +326,7 @@ VIEWS.coach = () => {
       (m === "relax" ? `<div class="breath"><div class="bring"><div class="bcirc" id="bcirc"></div></div><div class="blbl" id="blbl">Box breathing · 4 rounds</div><button class="btn sm" id="bstart">▶ Start breathing</button></div>` : "") +
       `<div class="row wrap" style="margin-bottom:6px">${A.loading ? stopBtn : `<button class="btn pri" id="aigo">${A.out ? "🔄 New message" : "✨ Generate"}</button>`}<span class="sp"></span>
        ${A.out && !A.loading ? `<button class="btn sm" id="aicopy">📋 Copy</button><button class="btn sm" id="aisay">🔊 Read</button><button class="btn sm" id="ainote">🗒 Save as note</button>` : ""}</div>
-      ${A.loading ? `<div class="aiout" id="ailive">${A.live ? md(A.live) : ""}</div>${A.live ? "" : spin}` : A.out ? `<div class="aiout">${md(A.out)}</div>${A.off ? `<div class="tiny">📴 Smart offline message (made on your device). ${c.key ? (A.err ? "The AI failed (see the red message) — press “New message” to try again." : "Go online for an AI message.") : "Add a free AI key below for personal AI messages."}</div>` : `<div class="tiny">🤖 AI-generated${A.model ? " · " + esc(A.model) : ""} — check important details yourself.</div>`}` : `<div class="empty">Tap “Generate” ✨</div>`}`;
+      ${A.loading ? `<div class="aiout" id="ailive">${A.live ? md(A.live) : ""}</div>${A.live ? "" : spin}` : A.out ? `<div class="aiout">${md(A.out)}</div>${A.off ? `<div class="tiny">${A.mode === "relax" && A.why ? `🧘 Built-in calm message — the AI could not answer just now (${esc(A.why)}). Tap “New message” to try again.` : `📴 Built-in message (works without internet). ${c.key ? (A.err ? "The AI failed (see the red message) — press “New message” to try again." : "Go online for an AI message.") : "Add a free AI key below for personal AI messages."}`}</div>` : `<div class="tiny">🤖 AI-generated${A.model ? " · " + esc(A.model) : ""} — check important details yourself.</div>`}` : `<div class="empty">Tap “Generate” ✨</div>`}`;
   }
   return `${!c.key ? `<div class="notice">📴 Running in <b>smart offline mode</b> (free, uses only your data). Add a free Google Gemini key in “AI setup” below for real AI messages.</div>` : ""}
   <div class="aitiles">${tiles}</div>

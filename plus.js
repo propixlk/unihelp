@@ -10,12 +10,44 @@
 (() => {
 "use strict";
 
-// ═════════ storage ═════════
+// ═════════ storage — everything syncs through the Google Sheet (works on every device) ═════════
 const PK = "uh_plus";
-const P = Object.assign({ sleep: [], dist: [], pq: [], cur: "", auto: false, set: {} }, load(PK, {}) || {});
-["sleep", "dist", "pq"].forEach(k => { if (!Array.isArray(P[k])) P[k] = []; });
+const P = Object.assign({ sleep: [], dist: [], pq: [], cur: "", auto: false, set: {}, planL: [], breakL: [], mig: 0, ns: {}, ntf: {} }, load(PK, {}) || {});
+["sleep", "dist", "pq", "planL", "breakL"].forEach(k => { if (!Array.isArray(P[k])) P[k] = []; });
 P.set = Object.assign({ sleepH: 8, freeH: 3, wake: "06:00" }, P.set || {});
-const saveP = () => save(PK, P);
+P.ns = Object.assign({ on: true, classes: true, deadlines: true, bedtime: true, daily: true, phase: true }, P.ns || {});
+Object.assign(ID_FIELD, { Sleep: "ID", Distraction: "ID", PomoQueue: "ID", PlusSettings: "ID", "Semester Plan": "ID", "Break Weeks": "ID" });
+const serverReady = () => !!(S.data.PlusSettings && S.data.PlusSettings.headers && S.data.PlusSettings.headers.length);   // true once the v5 Apps Script is deployed
+const ymdhms = t => { const d = new Date(t); return `${ymd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const sleepRow = x => ({ ID: "sl_" + x.d, Date: x.d, "Bed Time": x.bed, "Wake Time": x.wake, Hours: Math.round(x.h * 100) / 100, Quality: x.q || 3 });
+const fromSleep = r => ({ d: String(r.Date).slice(0, 10), bed: String(r["Bed Time"] || "").slice(0, 5), wake: String(r["Wake Time"] || "").slice(0, 5), h: Number(r.Hours) || 0, q: Number(r.Quality) || 3 });
+const distRow = x => { if (!x.id) x.id = "d" + x.t.toString(36) + Math.random().toString(36).slice(2, 5); return { ID: x.id, "Logged At": ymdhms(x.t), Date: ymd(new Date(x.t)), Type: DT[x.k] ? DT[x.k][1] : "Other", Task: x.task || "" }; };
+const fromDist = r => ({ id: r.ID, t: new Date(String(r["Logged At"]).replace(" ", "T")).getTime() || 0, k: Math.max(0, DT.findIndex(d => d[1] === r.Type)), task: r.Task || "" });
+const pqRow = x => { if (!x.s) x.s = Date.now(); return { ID: x.u, "Task ID": x.id || "", Name: x.name || "", Sessions: x.n || 0, Sort: x.s }; };
+const fromPq = r => ({ u: r.ID, id: String(r["Task ID"] || "") || undefined, name: r.Name || "", n: Number(r.Sessions) || 0, s: Number(r.Sort) || 0 });
+const setRow = () => ({ ID: "1", "Sleep Hours": P.set.sleepH, "Free Hours": P.set.freeH, "Wake Time": P.set.wake, "Auto Next": P.auto ? 1 : 0 });
+function pushDiff(sheet, want) {
+  const have = rows(sheet), hm = new Map(have.map(r => [String(r.ID), r])), wm = new Set(want.map(r => String(r.ID)));
+  want.forEach(w => { const h0 = hm.get(String(w.ID)); if (!h0 || Object.keys(w).some(k => String(h0[k] ?? "") !== String(w[k] ?? ""))) upsert(sheet, w); });
+  have.forEach(h0 => { if (!wm.has(String(h0.ID))) del(sheet, h0.ID); });
+}
+function saveP() {
+  save(PK, P);
+  if (!serverReady() || P.syncing) return;
+  P.syncing = true;
+  try { pushDiff("Sleep", P.sleep.map(sleepRow)); pushDiff("Distraction", P.dist.slice(-1000).map(distRow)); pushDiff("PomoQueue", P.pq.map(pqRow)); pushDiff("PlusSettings", [setRow()]); }
+  finally { P.syncing = false; }
+}
+function hydrate() {            // sheet → memory (runs before every render)
+  if (!serverReady() || P.syncing) return;
+  if (!P.mig) { P.mig = 1; P.planL.forEach(r => upsert("Semester Plan", r)); P.breakL.forEach(r => upsert("Break Weeks", r)); P.planL = []; P.breakL = []; saveP(); return; }   // first time: push what this device already had
+  P.sleep = rows("Sleep").map(fromSleep);
+  P.dist = rows("Distraction").map(fromDist).sort((a, b) => a.t - b.t).slice(-1000);
+  P.pq = rows("PomoQueue").map(fromPq).sort((a, b) => a.s - b.s);
+  const st = rows("PlusSettings")[0];
+  if (st) { const n = (v, d) => { const x = parseFloat(v); return isNaN(x) ? d : x; }; P.set.sleepH = n(st["Sleep Hours"], 8); P.set.freeH = n(st["Free Hours"], 3); P.set.wake = String(st["Wake Time"] || "06:00").slice(0, 5); P.auto = String(st["Auto Next"]) === "1"; }
+  save(PK, P);
+}
 const redraw = () => { render.force = true; render(); };
 
 // ═════════ helpers ═════════
@@ -92,27 +124,44 @@ const needRow = b => b.t && pctOf(b) < 80 ? Math.ceil((.8 * b.t - b.p) / .2 - 1e
 const skipPill = b => !b.t ? `<span class="pill">no data</span>` : needRow(b) ? `<span class="pill bad">Attend ${needRow(b)} in a row</span>`
   : canSkip(b) === 0 ? `<span class="pill warn">Can't skip any</span>` : `<span class="pill ok">Can skip ${canSkip(b)} more</span>`;
 const pcol = p => p == null ? "var(--tx3)" : p < 80 ? "var(--bad)" : p < 90 ? "var(--warn)" : "var(--ok)";
+function rateMap(sem, pl) {      // lectures per lecture-week, per subject+type (weekly timetable first, else learned from your attendance records)
+  const o = {}, elapsed = Math.max(1, pl ? pl.weeks - remWeeks(pl) : (semWeek() || 1));
+  const tt = rows("Timetable").filter(r => !sem || !r.Semester || String(r.Semester).trim() === sem);
+  if (tt.length) tt.forEach(r => { const k = String(r["Subject Code"] || "").trim().toUpperCase() + "|" + kindOf(r); o[k] = (o[k] || 0) + 1; });
+  else { rows("Attendance").forEach(r => { if ((sem && String(r.Semester || "").trim() !== sem) || norm(r.Status).includes("cancel")) return; const c = String(r["Subject Code"] || "").trim().toUpperCase(); if (c) { const k = c + "|" + kindOf(r); o[k] = (o[k] || 0) + 1; } }); Object.keys(o).forEach(k => { o[k] /= elapsed; }); }
+  return o;
+}
+function futureExtra(sem) {
+  const o = {}, t = sod(new Date()).getTime();
+  rows("ExtraLec").forEach(r => { if (sem && r.Semester && String(r.Semester).trim() !== sem) return; const d = parseD(r.Day); if (!d || d.getTime() <= t) return; const k = String(r["Subject Code"] || "").trim().toUpperCase() + "|" + kindOf(r); o[k] = (o[k] || 0) + 1; });
+  return o;
+}
+const projPill = (b, f) => {
+  if (!b.t && !f) return `<span class="pill">no data</span>`;
+  const tot = b.t + f, skip = Math.floor(tot * .2 + 1e-9) - (b.t - b.p), mx = tot ? (b.p + f) / tot * 100 : 0;
+  if (!f) return pctOf(b) >= 80 ? `<span class="pill ok">Final ≥ 80% ✓</span>` : `<span class="pill bad">Final ${pctOf(b).toFixed(0)}% — below 80%</span>`;
+  if (skip < 0) return `<span class="pill bad">Can't reach 80% (max ${mx.toFixed(0)}%)</span>`;
+  if (skip === 0) return `<span class="pill warn">Attend all ~${f} left</span>`;
+  return `<span class="pill ok">Can skip ${Math.min(skip, f)} of ~${f} left</span>`;
+};
 function skipCard(sem) {
   const A = attSplit(sem);
   if (!A.all.t) return "";
-  const up = {}; let uL = 0, uP = 0;
-  for (let i = 0; i < 7; i++) agenda(startOfDay(i)).forEach(a => {
-    if ((a.kind !== "lec" && a.kind !== "extra") || !a.row) return;
-    const k = kindOf(a.row), c = String(a.row["Subject Code"] || "").trim().toUpperCase(); if (k === "P") uP++; else uL++;
-    if (c) { up[c] = up[c] || { L: 0, P: 0 }; up[c][k]++; }
-  });
-  const line = (lbl, b) => `<div class="skiprow"><span>${lbl}</span><span class="sp"></span><b style="color:${pcol(pctOf(b))}">${b.t ? pctOf(b).toFixed(0) + "%" : "—"}</b>${skipPill(b)}</div>`;
+  const pl = semPlan(sem), rw = pl ? remWeeks(pl) : 0, rt = rateMap(sem, pl), ex = futureExtra(sem), fut = k => Math.round((rt[k] || 0) * rw) + (ex[k] || 0);
+  const F = c => ({ L: fut(c.toUpperCase() + "|L"), P: fut(c.toUpperCase() + "|P") });
+  let fL = 0, fP = 0; Object.keys(A.subj).forEach(c => { const f = F(c); fL += f.L; fP += f.P; });
+  const ph = pl ? phaseOn(pl) : null;
+  const line = (lbl, b, f) => `<div class="skiprow"><span>${lbl}</span><span class="sp"></span><b style="color:${pcol(pctOf(b))}">${b.t ? pctOf(b).toFixed(0) + "%" : "—"}</b>${projPill(b, f)}</div>`;
   const subs = Object.keys(A.subj).sort((a, b) => (pctOf(A.subj[a].all) ?? 101) - (pctOf(A.subj[b].all) ?? 101));
   return `<div class="card"><h3>🎓 Can I skip? · 80% target</h3>
-    ${line("📊 Combined", A.all)}${A.L.t ? line("📘 Lectures", A.L) : ""}${A.P.t ? line("🔬 Practicals", A.P) : ""}
-    <div class="tiny" style="margin:6px 0 4px">Next 7 days: ${plural(uL, "lecture")}${uP ? " · " + plural(uP, "practical") : ""} scheduled${A.all.t && canSkip(A.all) != null && needRow(A.all) === 0 ? ` — you can miss up to ${canSkip(A.all)} in total` : ""}.</div>
-    ${subs.map(c => { const x = A.subj[c], u = up[c.toUpperCase()];
+    <div class="tiny" style="margin-bottom:6px">${pl ? `${ph.em} ${esc(ph.name)}${ph.week ? ` · lecture week ${ph.week}/${pl.weeks}` : ""} · ≈ ${rw < .05 ? "no" : rw.toFixed(1)} lecture weeks left` : "Set your semester dates to predict the rest of the semester"} ·
+      <label>weeks <input type="number" id="swk" min="4" max="24" value="${pl ? pl.weeks : 14}" style="width:56px;padding:2px 6px"></label> <a href="#semcal">📆 edit</a></div>
+    ${line("📊 Combined", A.all, fL + fP)}${A.L.t ? line("📘 Lectures", A.L, fL) : ""}${A.P.t ? line("🔬 Practicals", A.P, fP) : ""}
+    ${subs.map(c => { const x = A.subj[c], f = F(c);
       return `<div class="item"><div class="bd"><div class="row"><div class="tt sp">${esc(subjName(c))}</div><b style="color:${pcol(pctOf(x.all))}">${x.all.t ? pctOf(x.all).toFixed(0) + "%" : "—"}</b></div>
-      <div class="bar" style="margin:6px 0 4px"><i style="width:${pctOf(x.all) ?? 0}%;background:${pcol(pctOf(x.all))}"></i></div>
-      <div class="mt">${skipPill(x.all)}${u ? ` <span class="tiny">· next 7d: ${u.L ? u.L + "📘" : ""} ${u.P ? u.P + "🔬" : ""}</span>` : ""}</div>
-      ${x.L.t && x.P.t ? `<div class="subline"><span>📘 ${pctOf(x.L).toFixed(0)}% · ${needRow(x.L) ? `<b style="color:var(--bad)">attend ${needRow(x.L)}</b>` : `skip ${canSkip(x.L)}`}</span><span>🔬 ${pctOf(x.P).toFixed(0)}% · ${needRow(x.P) ? `<b style="color:var(--bad)">attend ${needRow(x.P)}</b>` : `skip ${canSkip(x.P)}`}</span></div>` : ""}
-      </div></div>`; }).join("")}
-    <div class="tiny" style="margin-top:8px">Skipping adds a lecture you don't attend. “Can skip” = how many more you can miss and still stay ≥ 80%.</div></div>`;
+      <div class="bar" style="margin:6px 0 4px"><i style="width:${pctOf(x.all) ?? 0}%;background:${pcol(pctOf(x.all))}"></i></div><div class="mt">${projPill(x.all, f.L + f.P)}</div>
+      ${x.L.t && x.P.t ? `<div class="subline"><span>📘 ${pctOf(x.L).toFixed(0)}% · ${projPill(x.L, f.L).replace(/<[^>]+>/g, "")}</span><span>🔬 ${pctOf(x.P).toFixed(0)}% · ${projPill(x.P, f.P).replace(/<[^>]+>/g, "")}</span></div>` : ""}</div></div>`; }).join("")}
+    <div class="tiny" style="margin-top:8px">Prediction = lectures so far + (lectures per week × lecture weeks left, breaks excluded) + extra lectures already booked. “Can skip” keeps you ≥ 80% at the end of the semester.</div></div>`;
 }
 
 // ═════════ 3. GARDEN MILESTONES ═════════
@@ -439,17 +488,23 @@ function addManual() {
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target && e.target.id === "pqman") { e.preventDefault(); addManual(); } });
 document.addEventListener("input", e => {
   const t = e.target; if (!t || !t.id) return;
-  if (t.id === "slr" || t.id === "frr") { const v = parseFloat(t.value); if (t.id === "slr") { P.set.sleepH = v; $("#slv").textContent = v + " h"; } else { P.set.freeH = v; $("#frv").textContent = v + " h"; } saveP(); const cb = $("#capbody"); if (cb) cb.innerHTML = capBody(capacity(S.ui.capDay || 0)); }
-  if (t.id === "wkt" && /^\d{2}:\d{2}$/.test(t.value)) { P.set.wake = t.value; saveP(); const cb = $("#capbody"); if (cb) cb.innerHTML = capBody(capacity(S.ui.capDay || 0)); }
+  const live = () => { const cb = $("#capbody"); if (cb) cb.innerHTML = capBody(capacity(S.ui.capDay || 0)); };
+  if (t.id === "slr" || t.id === "frr") { const v = parseFloat(t.value); if (t.id === "slr") { P.set.sleepH = v; $("#slv").textContent = v + " h"; } else { P.set.freeH = v; $("#frv").textContent = v + " h"; } save(PK, P); live(); }
+  if (t.id === "wkt" && /^\d{2}:\d{2}$/.test(t.value)) { P.set.wake = t.value; save(PK, P); live(); }
 });
-document.addEventListener("change", e => { if (e.target && e.target.id === "pqauto") { P.auto = e.target.checked; saveP(); } });
+document.addEventListener("change", e => {
+  const t = e.target; if (!t || !t.id) return;
+  if (t.id === "pqauto") { P.auto = t.checked; saveP(); }
+  if (["slr", "frr", "wkt"].includes(t.id)) saveP();
+  if (t.id === "swk") { const sem = currentSem(), pl = semPlan(sem); if (pl) { const f = planForm(pl); f.weeks = Math.max(4, Math.min(24, parseInt(t.value, 10) || 14)); savePlanRow(sem, f); toast("Lecture weeks → " + f.weeks); redraw(); } }
+});
 
 // ═════════ routes ═════════
 ROUTES.plan = ["🧭", "Planner"]; ROUTES.sleep = ["😴", "Sleep"];
 SIDE.splice(SIDE.indexOf("focus") + 1, 0, "plan", "sleep");
-VIEWS.more = () => `<div class="grid g3">${["coach", "plan", "sleep", "analytics", "attendance", "results", "materials", "notes", "people", "settings"].filter(r => ROUTES[r]).map(r => `<a class="card" href="#${r}" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:6px;align-items:flex-start">
+VIEWS.more = () => `<div class="grid g3">${["coach", "plan", "semcal", "sleep", "analytics", "attendance", "results", "materials", "notes", "people", "settings"].filter(r => ROUTES[r]).map(r => `<a class="card" href="#${r}" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:6px;align-items:flex-start">
   <span style="font-size:28px">${ROUTES[r][0]}</span><b>${ROUTES[r][1]}</b></a>`).join("")}</div>`;
-VIEWS.plan = () => `<div class="grid g2">${nowCard(false)}${stressCard()}${capCard()}${deadlineCard(8)}</div>
+VIEWS.plan = () => `${phaseCard()}<div class="grid g2" style="margin-top:16px">${nowCard(false)}${stressCard()}${capCard()}${deadlineCard(8)}${notifCard()}</div>
   <div class="row wrap" style="margin-top:16px;gap:8px"><a class="btn" href="#sleep">😴 Sleep tracker</a><a class="btn" href="#focus">🍅 Focus</a><a class="btn" href="#attendance">🎓 Attendance</a></div>`;
 BIND.plan = () => bindItemActions();
 VIEWS.sleep = sleepCard;
@@ -464,7 +519,7 @@ VIEWS.home = () => {
     <a class="tile green" href="#plan"><span>⏱ Study capacity</span><b>${fmtHm(cp.studyH)}</b><i>${cp.sessions} × ${cp.pf}-min sessions left</i></a>
     <a class="tile ${dc >= 6 ? "red" : ""}" href="#focus"><span>📵 Distractions</span><b>${dc}</b><i>logged today</i></a></div>`;
   const calMark = '<div class="card" style="margin-top:16px"><div class="row" style="margin-bottom:12px"><button class="btn sm" data-cm="-1">';
-  let h = _home().replace('<div class="tiles">', () => alertCard() + '<div class="tiles">');
+  let h = _home().replace('<div class="tiles">', () => phaseCard() + alertCard() + '<div class="tiles">');
   h = h.includes(calMark) ? h.replace(calMark, () => tiles + `<div class="grid g2" style="margin-top:16px">${nowCard(true)}${deadlineCard(8)}</div>` + calMark) : h;
   const tm = '<div class="card"><h3>🌙 Tomorrow';
   return h.includes(tm) ? h.replace(tm, () => skipCard(currentSem()) + tm) : h;
@@ -499,10 +554,176 @@ function decorate(view) {
 }
 const _render = render;
 render = function () {
+  try { hydrate(); } catch (err) { console.error(err); }
   _render.apply(this, arguments);
   try { const v = $("#view"); if (v) { injectMats(v); decorate(v); applyMore(v); } } catch (err) { console.error(err); }
 };
 render.force = !!_render.force;
 
+// ═════════ 📆 SEMESTER CALENDAR  (14 lecture weeks → study leave → exams → vacation; every part editable) ═════════
+const num = (v, d) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const planRows = () => serverReady() ? rows("Semester Plan") : P.planL;
+const breakRows = () => serverReady() ? rows("Break Weeks") : P.breakL;
+const PHC = { "Lectures": "#5b8cff", "Study Leave": "#fbbf24", "Exams": "#fb7185", "Vacation": "#34d399", "Break week": "#f472b6" };
+let _pcSig = "", _pcVal = null;
+function semPlan(sem = currentSem()) {
+  const sig = JSON.stringify([sem, planRows(), breakRows(), rows("AtSettings")[0]]);
+  if (sig === _pcSig) return _pcVal;
+  _pcSig = sig; _pcVal = null;
+  const row = planRows().find(r => String(r.Semester || "").trim() === sem) || null, at = rows("AtSettings")[0];
+  const start = parseD(row ? row["Lecture Start"] : at && at["Semester Start Date"]); if (!start) return null;
+  const nz = (k, d) => row ? num(row[k], d) : d;
+  const weeks = Math.max(1, nz("Lecture Weeks", 14)), sl = Math.max(0, nz("Study Leave Weeks", 1)), ex = Math.max(0, nz("Exam Weeks", 2)), vac = Math.max(0, nz("Vacation Weeks", 4));
+  const br = breakRows().filter(r => !String(r.Semester || "").trim() || String(r.Semester).trim() === sem).map(r => ({ id: r.ID, from: parseD(r.From), to: parseD(r.To || r.From), reason: r.Reason || "" })).filter(b => b.from && b.to);
+  const weekList = []; let n = 0, k = 0;
+  while (n < weeks && k < 60) {            // a week that is ≥ 4 days inside a break is skipped and does not count as a lecture week
+    const s = addDays(start, 7 * k), e = addDays(s, 6);
+    const off = br.reduce((a, b) => a + Math.max(0, dayDiff(b.from > s ? b.from : s, b.to < e ? b.to : e) + 1), 0);
+    if (off >= 4) weekList.push({ s, e, n: null, brk: true }); else { n++; weekList.push({ s, e, n }); }
+    k++;
+  }
+  const lecEnd = weekList[weekList.length - 1].e, ov = key => row && row[key] ? parseD(row[key]) : null;
+  const slS = ov("Study Leave Start") || addDays(lecEnd, 1), slE = addDays(slS, sl * 7 - 1);
+  const exS = ov("Exam Start") || addDays(slE, 1), exE = addDays(exS, ex * 7 - 1);
+  const vS = ov("Vacation Start") || addDays(exE, 1), nx = ov("Next Semester Start"), vE = nx ? addDays(nx, -1) : addDays(vS, vac * 7 - 1);
+  const phases = [{ name: "Lectures", em: "📘", s: start, e: lecEnd }, sl && { name: "Study Leave", em: "📖", s: slS, e: slE }, ex && { name: "Exams", em: "📝", s: exS, e: exE }, vac && { name: "Vacation", em: "🏖️", s: vS, e: vE }].filter(Boolean);
+  return (_pcVal = { sem, row, start, weeks, weekList, lecEnd, phases, breaks: br, custom: !!row, nextStart: addDays(vE, 1), breakWeeks: weekList.filter(w => w.brk).length });
+}
+function phaseOn(pl, d = new Date()) {
+  const t = sod(d).getTime();
+  if (t < pl.start.getTime()) return { name: "Before semester", em: "⏳" };
+  const p = pl.phases.find(p => t >= p.s.getTime() && t <= p.e.getTime());
+  if (!p) return { name: "Between semesters", em: "⏭" };
+  if (p.name !== "Lectures") return p;
+  const w = pl.weekList.find(w => t >= w.s.getTime() && t <= w.e.getTime());
+  return w && w.brk ? { name: "Break week", em: "🎌", s: w.s, e: w.e } : { ...p, week: w && w.n };
+}
+function remWeeks(pl, d = new Date()) {
+  const t = sod(d).getTime(); let r = 0;
+  pl.weekList.forEach(w => { if (w.brk) return; if (w.s.getTime() > t) r += 1; else if (w.e.getTime() >= t) r += (w.e.getTime() - t) / 864e5 / 7; });
+  return r;
+}
+// lecture-week number that follows your calendar (break weeks are skipped); outside the lecture period the app's old rule is kept
+const _sw = semWeek;
+semWeek = (date = new Date()) => {
+  try { const pl = semPlan(), t = sod(date).getTime();
+    if (pl && t >= pl.start.getTime() && t <= pl.lecEnd.getTime()) { let last = null;
+      for (const w of pl.weekList) { if (w.s.getTime() > t) break; if (!w.brk) last = w.n; if (t <= w.e.getTime()) return w.brk ? last : w.n; } } } catch { }
+  return _sw(date);
+};
+// weekly timetable classes do not exist during study leave / exams / vacation / break weeks (extra lectures still do)
+const _ag = agenda;
+agenda = d => { const r = _ag(d); try { const pl = semPlan(); if (pl && phaseOn(pl, d).name !== "Lectures") return r.filter(a => a.kind !== "lec"); } catch { } return r; };
+
+function planForm(pl) {
+  const r = (pl && pl.row) || {};
+  return { start: pl ? ymd(pl.start) : "", weeks: pl ? pl.weeks : 14, sl: num(r["Study Leave Weeks"], 1), ex: num(r["Exam Weeks"], 2), vac: num(r["Vacation Weeks"], 4),
+    slS: r["Study Leave Start"] ? String(r["Study Leave Start"]).slice(0, 10) : "", exS: r["Exam Start"] ? String(r["Exam Start"]).slice(0, 10) : "", vS: r["Vacation Start"] ? String(r["Vacation Start"]).slice(0, 10) : "", nx: r["Next Semester Start"] ? String(r["Next Semester Start"]).slice(0, 10) : "" };
+}
+function putSheet(sheet, row, localKey) {
+  if (serverReady()) upsert(sheet, row);
+  else { P[localKey] = P[localKey].filter(x => x.ID !== row.ID).concat([row]); save(PK, P); render.force = true; render(); }
+}
+function savePlanRow(sem, f) {
+  const ex = planRows().find(r => String(r.Semester || "").trim() === sem), id = ex ? ex.ID : "sp_" + sem.replace(/\W+/g, "").toLowerCase();
+  putSheet("Semester Plan", { ID: id, Semester: sem, "Lecture Start": f.start, "Lecture Weeks": f.weeks, "Study Leave Weeks": f.sl, "Exam Weeks": f.ex, "Vacation Weeks": f.vac,
+    "Study Leave Start": f.slS || "", "Exam Start": f.exS || "", "Vacation Start": f.vS || "", "Next Semester Start": f.nx || "" }, "planL");
+  const at = rows("AtSettings")[0], pl = semPlan(sem);   // keep the old "Semester Start Date / Skipped Weeks" cells in step (older app copies + Telegram use them)
+  upsert("AtSettings", { ID: at ? String(at.ID) : "1", "Semester Start Date": f.start, "Skipped Weeks Count": pl ? pl.breakWeeks : 0 });
+}
+const readPlan = () => { const g = id => (($("#" + id) || {}).value || "").trim(); return { start: g("scst"), weeks: Math.max(4, Math.min(24, parseInt(g("scw"), 10) || 14)), sl: Math.max(0, Math.min(8, num(g("scsl"), 1))), ex: Math.max(0, Math.min(8, num(g("scex"), 2))), vac: Math.max(0, Math.min(16, num(g("scvac"), 4))), slS: g("scslS"), exS: g("scexS"), vS: g("scvS"), nx: g("scnx") }; };
+const nextSemName = s => /(\d+)\s*$/.test(s) ? s.replace(/(\d+)\s*$/, m => String(parseInt(m, 10) + 1).padStart(m.length, "0")) : s + " 2";
+
+function phaseBar(pl) {
+  const t0 = pl.start.getTime(), t1 = pl.phases[pl.phases.length - 1].e.getTime(), span = Math.max(1, t1 - t0), now = Math.min(t1, Math.max(t0, Date.now()));
+  return `<div style="position:relative;margin:12px 0 6px"><div class="stack" style="height:14px;margin:0">${pl.phases.map(p => `<i title="${esc(p.name)}" style="width:${(p.e.getTime() - p.s.getTime() + 864e5) / (span + 864e5) * 100}%;background:${PHC[p.name]}"></i>`).join("")}</div>
+    <div style="position:absolute;top:-4px;left:${(now - t0) / span * 100}%;width:3px;height:22px;background:#fff;border-radius:2px;box-shadow:0 0 8px #fff"></div></div>
+    <div class="tiny" style="display:flex;flex-wrap:wrap;gap:4px 12px">${pl.phases.map(p => `<span><span class="dot2" style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${PHC[p.name]}"></span> ${p.em} ${esc(p.name)} ${esc(fmtD(p.s))} → ${esc(fmtD(p.e))}</span>`).join("")}</div>`;
+}
+function phaseCard() {
+  const pl = semPlan();
+  if (!pl) return `<div class="card" style="margin-top:16px"><h3>📆 Semester calendar</h3><div class="tiny" style="margin-bottom:8px">Add your first lecture day to unlock week-by-week planning and attendance predictions.</div><a class="btn pri sm" href="#semcal">Set up</a></div>`;
+  const ph = phaseOn(pl), t = sod(new Date()).getTime(), nextP = pl.phases.find(p => p.s.getTime() > t), left = d => Math.round((d.getTime() - t) / 864e5);
+  const head = ph.name === "Lectures" ? `Lecture week ${ph.week}/${pl.weeks}` : ph.name === "Break week" ? "Break week — no lectures" : ph.name;
+  const nxt = nextP ? `${nextP.em} ${nextP.name} starts in ${left(nextP.s)} day${left(nextP.s) === 1 ? "" : "s"} (${fmtD(nextP.s)})` : ph.name === "Vacation" ? `Vacation ends ${fmtD(ph.e)} — next semester ≈ ${fmtD(pl.nextStart)}` : `Semester ended ${fmtD(pl.phases[pl.phases.length - 1].e)}`;
+  return `<div class="card" style="margin-top:16px"><div class="row"><div><div class="tiny">${esc(pl.sem)}</div><div class="bigres" style="font-size:22px">${ph.em} ${esc(head)}</div></div><div class="sp"></div><a class="btn sm" href="#semcal">📆 Edit</a></div>
+    ${phaseBar(pl)}<div class="tiny" style="margin-top:6px">${esc(nxt)}${pl.breakWeeks ? ` · ${pl.breakWeeks} break week${pl.breakWeeks === 1 ? "" : "s"} added` : ""}</div></div>`;
+}
+function semcalView() {
+  const sem = currentSem() || "Semester", pl = semPlan(sem), f = planForm(pl), brks = pl ? pl.breaks : breakRows().map(r => ({ id: r.ID, from: parseD(r.From), to: parseD(r.To || r.From), reason: r.Reason })).filter(b => b.from);
+  const inp = (id, lbl, v, ex = "") => `<label class="f"><span>${lbl}</span><input id="${id}" ${ex} value="${esc(v)}"></label>`;
+  return `<div class="grid g2"><div class="card"><h3>📆 ${esc(sem)} — dates</h3>
+    <div class="tiny" style="margin-bottom:8px">Pattern: <b>${f.weeks} lecture weeks → study leave → exams → vacation</b>. Change any number or date — attendance prediction, reminders, Telegram and the timetable follow it.${serverReady() ? "" : " <span style='color:var(--warn)'>(Deploy the v5 Apps Script to sync this to your other devices.)</span>"}</div>
+    <div class="fgrid">${inp("scst", "First lecture day", f.start, 'type="date"')}${inp("scw", "Lecture weeks", f.weeks, 'type="number" min="4" max="24"')}
+    ${inp("scsl", "Study leave (weeks)", f.sl, 'type="number" min="0" max="8" step="0.5"')}${inp("scex", "Exam period (weeks)", f.ex, 'type="number" min="0" max="8" step="0.5"')}${inp("scvac", "Vacation (weeks)", f.vac, 'type="number" min="0" max="16"')}</div>
+    <details style="margin-top:8px"><summary class="small">Exact dates (only if the university announced them)</summary><div class="fgrid" style="margin-top:8px">${inp("scslS", "Study leave starts", f.slS, 'type="date"')}${inp("scexS", "Exams start", f.exS, 'type="date"')}${inp("scvS", "Vacation starts", f.vS, 'type="date"')}${inp("scnx", "Next semester starts", f.nx, 'type="date"')}</div></details>
+    <div class="row wrap" style="margin-top:12px"><button class="btn pri" data-px="plansave">💾 Save</button>${pl ? `<button class="btn" data-px="startnext">⏭ Start ${esc(nextSemName(sem))}</button>` : ""}</div></div>
+  <div class="card"><h3>🗓 Timeline</h3>${pl ? phaseBar(pl) + `<div style="margin-top:10px">${pl.phases.map(p => `<div class="item"><div class="em">${p.em}</div><div class="bd"><div class="tt">${esc(p.name)}</div><div class="mt">${esc(fmtD(p.s))} → ${esc(fmtD(p.e))} · ${Math.round((p.e - p.s + 864e5) / 864e5 / 7 * 10) / 10} wk${p.name === "Lectures" ? ` (${pl.weeks} lecture + ${pl.breakWeeks} break)` : ""}</div></div></div>`).join("")}</div>` : `<div class="empty">Enter the first lecture day, then press Save</div>`}</div>
+  <div class="card"><h3>🎌 Unexpected holidays / break weeks</h3><div class="tiny" style="margin-bottom:8px">Add any period with no lectures (strike, festival, closure…). If it covers 4+ days of a week, that week does not count as a lecture week and the whole plan shifts later.</div>
+    ${brks.map(b => `<div class="item"><div class="em">🎌</div><div class="bd"><div class="tt">${esc(fmtD(b.from))} → ${esc(fmtD(b.to))}</div><div class="mt">${esc(b.reason || "")}</div></div><div class="acts"><button class="btn sm" data-px="bkdel:${esc(b.id)}">🗑</button></div></div>`).join("") || `<div class="tiny">None added</div>`}
+    <div class="fgrid" style="margin-top:10px">${inp("bkf", "From", "", 'type="date"')}${inp("bkt", "To", "", 'type="date"')}${inp("bkr", "Reason", "", 'type="text" maxlength="60" placeholder="e.g. Vesak holidays"')}</div><button class="btn sm" data-px="bkadd">＋ Add</button></div>
+  ${notifCard()}</div>`;
+}
+
+// ═════════ 🔔 IN-APP NOTIFICATIONS (shown by your phone / PC like a normal app) ═════════
+const NTF = [["classes", "📘 Lectures (15 min before + starting)"], ["deadlines", "⏳ Deadlines & exams (1 day, 3 hours)"], ["daily", "☀️ Morning summary (busy-day warning)"], ["bedtime", "😴 Bedtime wind-down"], ["phase", "📆 Semester phase changes"]];
+function notifCard() {
+  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  return `<div class="card"><h3>🔔 Notifications</h3><div class="tiny" style="margin-bottom:8px">${perm === "granted" ? "✅ Allowed on this device" : perm === "denied" ? "⛔ Blocked — allow notifications for this site in your browser settings" : perm === "unsupported" ? "Not supported in this browser" : "Allow notifications to get reminders"}.
+    They appear while the app is open or running in the background. For reminders when the app is fully closed, the Telegram bot keeps working.</div>
+    <div class="row wrap" style="margin-bottom:8px">${perm !== "granted" && perm !== "unsupported" ? `<button class="btn pri sm" data-px="ntfon">Enable</button>` : ""}<button class="btn sm" data-px="ntftest">🔔 Send test</button></div>
+    ${NTF.map(([k, l]) => `<label class="row" style="gap:10px;padding:6px 0;cursor:pointer"><input type="checkbox" data-ntf="${k}" ${P.ns[k] ? "checked" : ""} style="width:auto"><span>${l}</span></label>`).join("")}</div>`;
+}
+async function pushNote(title, body, o = {}) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return false;
+  const opt = { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: o.tag || "unihelp", renotify: false, vibrate: [120, 60, 120], data: { route: o.route || "home" }, timestamp: Date.now() };
+  try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.showNotification(title, opt); else new Notification(title, opt); return true; } catch { return false; }
+}
+function once(key) { const n = Date.now(); Object.keys(P.ntf).forEach(k => { if (n - P.ntf[k] > 3 * 864e5) delete P.ntf[k]; }); if (P.ntf[key]) return false; P.ntf[key] = n; save(PK, P); return true; }
+function cancelledToday(code) { const t = todayStr(); return rows("Attendance").some(r => String(r.Date).slice(0, 10) === t && sameCode(r["Subject Code"], code) && norm(r.Status).includes("cancel")); }
+function notifTick() {
+  if (!P.ns.on || !("Notification" in window) || Notification.permission !== "granted") return;
+  const now = Date.now(), d0 = new Date(), day = ymd(d0), hr = d0.getHours() + d0.getMinutes() / 60;
+  if (P.ns.classes) agenda(d0).filter(a => (a.kind === "lec" || a.kind === "extra") && ivOf(a)).forEach(a => {
+    const [s, e] = ivOf(a), m = (s - now) / 60000, code = String(a.row["Subject Code"] || ""), id = (a.row.ID || code) + day; if (cancelledToday(code)) return;
+    const att = (attSplit(currentSem()).subj[code] || {}).all, pc = att && att.t ? pctOf(att) : null, tail = [a.row.Location ? "📍 " + a.row.Location : "", pc !== null ? `🎓 ${pc.toFixed(0)}%${pc < 80 ? " ⚠️ attend!" : ""}` : ""].filter(Boolean).join(" · ");
+    if (m <= 15 && m > 2 && once("c15_" + id)) pushNote(`📘 ${subjName(code)} · in ${Math.round(m)} min`, `${fmtT(hm(new Date(s)))}–${fmtT(hm(new Date(e)))}${tail ? "\n" + tail : ""}`, { tag: "c" + id, route: "schedule" });
+    else if (m <= 2 && m > -5 && once("c0_" + id)) pushNote(`🚨 ${subjName(code)} — starting now`, tail || fmtT(hm(new Date(s))), { tag: "c" + id, route: "schedule" });
+  });
+  if (P.ns.deadlines) deadlines(12).forEach(({ r, t, exam }) => {
+    const h = (t - now) / 36e5, nm = r.Name || r.Type, sub = r.Subject ? subjName(r.Subject) : "";
+    if (h <= 24 && h > 4 && once("d24_" + r.ID)) pushNote(`${exam ? "📝" : "⏳"} ${nm} — due tomorrow`, `${fmtD(new Date(t))} ${fmtT(hm(new Date(t)))}${sub ? "\n📚 " + sub : ""}`, { tag: "d" + r.ID, route: "tasks" });
+    else if (h <= 3 && h > 0 && once("d3_" + r.ID)) pushNote(`🔥 ${nm} — in ${h < 1 ? Math.round(h * 60) + " min" : Math.round(h) + " h"}`, sub || "Time to focus", { tag: "d" + r.ID, route: "focus" });
+  });
+  if (P.ns.daily && hr >= 7 && hr < 11 && once("daily_" + day)) { const inf = dayInfo(d0), pl = semPlan(), ph = pl && phaseOn(pl);
+    if (inf.items) pushNote(`${inf.level ? (inf.level === 2 ? "🔥 Overloaded day" : "⚠️ Busy day") : "☀️ Good morning"} — ${plural(inf.items, "item")}`, inf.detail + (inf.clash.length ? `\n⛔ ${plural(inf.clash.length, "clash")}` : "") + (ph && ph.week ? `\n📆 Week ${ph.week}/${pl.weeks}` : ""), { tag: "daily", route: "home" }); }
+  if (P.ns.bedtime) { const c = capacity(0); if (now >= c.bedAt.getTime() - 30 * 6e4 && now < c.bedAt.getTime() && once("bed_" + day)) pushNote("😴 Wind down", `Bedtime ≈ ${fmtT(hm(c.bedAt))} — screens off, tomorrow's you says thanks`, { tag: "bed", route: "sleep" }); }
+  if (P.ns.phase && hr >= 7.5) { const pl = semPlan(); if (pl) { const p = pl.phases.find(p => ymd(p.s) === day); if (p && once("ph_" + p.name + day)) pushNote(`${p.em} ${p.name} starts today`, `${fmtD(p.s)} → ${fmtD(p.e)}`, { tag: "phase", route: "semcal" }); } }
+}
+setInterval(() => { try { notifTick(); } catch (e) { console.error(e); } }, 30000); setTimeout(() => { try { notifTick(); } catch { } }, 4000);
+if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", e => { if (e.data && e.data.route) location.hash = "#" + e.data.route; });
+
+// delegated clicks for the new cards
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-px]"); if (!b) return;
+  const [a, ...rest] = b.dataset.px.split(":"), arg = rest.join(":"), sem = currentSem() || "Semester";
+  if (a === "plansave") { const f = readPlan(); if (!f.start) return toast("Pick the first lecture day"); savePlanRow(sem, f); toast("📆 Calendar saved"); redraw(); }
+  else if (a === "bkadd") { const f = ($("#bkf") || {}).value, t = ($("#bkt") || {}).value || f; if (!f) return toast("Pick the first day"); putSheet("Break Weeks", { ID: "bw_" + uid(), Semester: sem, From: f, To: t, Reason: (($("#bkr") || {}).value || "").trim() }, "breakL"); toast("🎌 Break added — plan shifted"); redraw(); }
+  else if (a === "bkdel") { if (serverReady()) del("Break Weeks", arg); else { P.breakL = P.breakL.filter(x => x.ID !== arg); save(PK, P); } redraw(); }
+  else if (a === "startnext") { const pl = semPlan(sem); if (!pl) return; const nm = nextSemName(sem); if (!confirm(`Start ${nm} on ${fmtD(pl.nextStart)}?\nSame 14-week pattern is copied — you can edit it after.`)) return;
+    const f = planForm(pl); f.start = ymd(pl.nextStart); f.slS = f.exS = f.vS = f.nx = ""; savePlanRow(nm, f);
+    const sr = rows("SemSettings")[0]; upsert("SemSettings", { ID: sr ? String(sr.ID) : "1", Current_Semester: nm, Semester_Status: "Active" }); toast("⏭ " + nm + " started"); redraw(); }
+  else if (a === "ntfon") { Notification.requestPermission().then(r => { toast(r === "granted" ? "Notifications on ✓" : "Permission not given"); redraw(); }); }
+  else if (a === "ntftest") { if (Notification.permission !== "granted") return toast("Enable notifications first"); pushNote("✅ UniHelp notifications work", "You will get lecture, deadline and bedtime reminders here.", { tag: "test", route: "home" }); }
+});
+document.addEventListener("change", e => { const k = e.target && e.target.dataset && e.target.dataset.ntf; if (k) { P.ns[k] = e.target.checked; save(PK, P); } });
+
+ROUTES.semcal = ["📆", "Semester"]; VIEWS.semcal = semcalView; BIND.semcal = () => { };
+SIDE.splice(SIDE.indexOf("plan") + 1, 0, "semcal");
+
 buildNav(); render.force = true; render();
 })();
+
+(() => { const _s = VIEWS.settings; VIEWS.settings = () => `<div class="card" style="margin-bottom:16px"><h3>📆 Semester calendar</h3><div class="tiny" style="margin-bottom:8px">14 lecture weeks → study leave → exams → vacation. Edit dates, lecture weeks and break weeks.</div><a class="btn pri" href="#semcal">Edit semester dates</a></div>` + _s(); })();
+render.force = true; render();

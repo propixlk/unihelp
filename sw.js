@@ -1,6 +1,6 @@
 /* UniHelp service worker — caches the app shell so it opens fully offline.
  * Google Apps Script API calls always go to the network (never cached). */
-const VERSION = "unihelp-v7.0.0";
+const VERSION = "unihelp-v8.0.0";
 const SHELL = ["./", "index.html", "app.js", "v6.js", "v6.css", "pip.js", "focus.js", "ai.js", "plus.js", "plus.css", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 
 self.addEventListener("install", e => {
@@ -24,8 +24,9 @@ self.addEventListener("fetch", e => {
 
 self.addEventListener("notificationclick", e => {
   e.notification.close();
+  const route = (e.notification.data && e.notification.data.route) || "focus";
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
-    for (const c of list) { if ("focus" in c) return c.focus(); }
-    return self.clients.openWindow("./#focus");
+    for (const c of list) { if ("focus" in c) { c.postMessage({ route }); return c.focus(); } }
+    return self.clients.openWindow("./#" + route);
   }));
 });
