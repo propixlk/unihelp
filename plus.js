@@ -544,7 +544,8 @@ function decorate(view) {
   const r = route(), now = new Date();
   if (r === "schedule") {
     const mon = startOfDay(-((now.getDay() + 6) % 7));
-    $$(".wday h4", view).forEach((h, i) => { if (h.querySelector(".bz")) return; const inf = dayInfo(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i)); h.insertAdjacentHTML("beforeend", (badge(inf) || "") + clashBadge(inf)); });
+    $$(".wday h4", view).forEach((h, i) => { if (h.querySelector(".bz")) return; const inf = dayInfo(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i)); const cb = (inf.level ? `<span class="pill ${inf.level === 2 ? "bad" : "warn"} bz" title="${inf.level === 2 ? "Overloaded" : "Busy day"} — ${inf.items} items due">${inf.level === 2 ? "🔥" : "⚠️"} ${inf.items}</span>` : "") + (inf.clash.length ? `<span class="pill bad bz" title="${plural(inf.clash.length, "clash")}">⛔ ${inf.clash.length}</span>` : "");
+      h.insertAdjacentHTML("beforeend", cb); });
   }
   $$(".mcal .d[data-day]", view).forEach(c => { const inf = dayInfo(parseD(c.dataset.day)); if (inf.level) c.classList.add(inf.level === 2 ? "heavy" : "busy"); });
   $$("h3", view).filter(h => h.textContent.trim().startsWith("📌") && !h.querySelector(".bz")).forEach(h => {

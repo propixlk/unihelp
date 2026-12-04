@@ -323,7 +323,7 @@ VIEWS.coach = () => {
       ${A.chat.length ? `<button class="btn sm" id="aiclr" style="margin-top:8px">🧹 New chat</button>` : ""}`;
   } else {
     body = (m === "think" ? `<label class="f"><span>What's on your mind? (optional — leave empty for reflection questions)</span><textarea id="aith" rows="3" placeholder="e.g. I'm behind on my assignments and feel stressed…">${esc(A.think)}</textarea></label>` : "") +
-      (m === "relax" ? `<div class="breath"><div class="bring"><div class="bcirc" id="bcirc"></div></div><div class="blbl" id="blbl">Box breathing · 4 rounds</div><button class="btn sm" id="bstart">▶ Start breathing</button></div>` : "") +
+      (m === "relax" ? `<div class="aibreath"><div class="bring"><div class="bcirc" id="bcirc"></div></div><div class="blbl" id="blbl">Box breathing · 4 rounds</div><button class="btn sm" id="bstart">▶ Start breathing</button></div>` : "") +
       `<div class="row wrap" style="margin-bottom:6px">${A.loading ? stopBtn : `<button class="btn pri" id="aigo">${A.out ? "🔄 New message" : "✨ Generate"}</button>`}<span class="sp"></span>
        ${A.out && !A.loading ? `<button class="btn sm" id="aicopy">📋 Copy</button><button class="btn sm" id="aisay">🔊 Read</button><button class="btn sm" id="ainote">🗒 Save as note</button>` : ""}</div>
       ${A.loading ? `<div class="aiout" id="ailive">${A.live ? md(A.live) : ""}</div>${A.live ? "" : spin}` : A.out ? `<div class="aiout">${md(A.out)}</div>${A.off ? `<div class="tiny">${A.mode === "relax" && A.why ? `🧘 Built-in calm message — the AI could not answer just now (${esc(A.why)}). Tap “New message” to try again.` : `📴 Built-in message (works without internet). ${c.key ? (A.err ? "The AI failed (see the red message) — press “New message” to try again." : "Go online for an AI message.") : "Add a free AI key below for personal AI messages."}`}</div>` : `<div class="tiny">🤖 AI-generated${A.model ? " · " + esc(A.model) : ""} — check important details yourself.</div>`}` : `<div class="empty">Tap “Generate” ✨</div>`}`;
@@ -411,7 +411,7 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .aichat{display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow:auto}
 .bub{max-width:88%;padding:10px 14px;border-radius:16px;font-size:14.5px;line-height:1.55}.bub p{margin:4px 0}.bub ul{margin:4px 0;padding-left:18px}.bub h4{margin:8px 0 2px}
 .bub.me{align-self:flex-end;background:var(--grad);color:#fff;border-bottom-right-radius:4px}.bub.ai{align-self:flex-start;background:rgba(255,255,255,.07);border:1px solid var(--line);border-bottom-left-radius:4px}
-.breath{display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 0 16px}
+.aibreath{display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 0 16px}
 .bring{width:150px;height:150px;border-radius:50%;border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
 .bcirc{width:140px;height:140px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#5eead4,#6f7dff);box-shadow:0 0 40px rgba(94,234,212,.35);transform:scale(.55);transition:transform 4s ease-in-out}
 .blbl{font-weight:700;color:var(--tx2)}
