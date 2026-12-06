@@ -219,6 +219,34 @@ function legacy() {
 }
 
 // ───────────── v10.2: Semester timeline + month calendar merged into one card, and a modern "Today's message" card ─────────────
+// ───────────── v10.3: calendar views — Month (default) / Week / Day ─────────────
+const CV = () => S.ui.calView || "month";
+const calTabs = () => `<div class="cvtabs" role="tablist">${[["month", "Month"], ["week", "Week"], ["day", "Day"]].map(([k, l]) => `<button type="button" role="tab" aria-selected="${CV() === k}" class="${CV() === k ? "on" : ""}" data-cview="${k}">${l}</button>`).join("")}</div>`;
+const calNav = title => `<div class="row"><button class="btn sm" data-cvn="-1" aria-label="Previous">‹</button><b class="sp" style="text-align:center;font-size:16px">${title}</b><button class="btn sm" data-cvt="1">Today</button><button class="btn sm" data-cvn="1" aria-label="Next">›</button></div>`;
+const calAnchor = () => S.ui.calSel ? parseD(S.ui.calSel) : sod(new Date());
+function calWeek() {
+  const now = new Date(), a = sod(calAnchor()), start = new Date(a); start.setDate(a.getDate() - ((a.getDay() + 6) % 7));
+  const end = new Date(start); end.setDate(start.getDate() + 6);
+  const hmap = holidayMap(), fx = S.ui.cvFx; S.ui.cvFx = 0;
+  const title = start.getMonth() === end.getMonth() ? `${MONTHS[start.getMonth()]} ${start.getDate()} – ${end.getDate()}, ${end.getFullYear()}` : `${MONTHS[start.getMonth()]} ${start.getDate()} – ${MONTHS[end.getMonth()]} ${end.getDate()}, ${end.getFullYear()}`;
+  let rowsH = "";
+  for (let n = 0; n < 7; n++) {
+    const d = new Date(start); d.setDate(start.getDate() + n);
+    const items = agenda(d), hol = holidaysOn(d, hmap);
+    const chips = items.map(x => `<span class="wk-i" style="--k:${kindColor[x.kind] || "var(--acc)"}" title="${esc(kindLabel[x.kind] || "")}">${x.noTime ? "" : `<b>${esc(fmtT(hm(x.t)))}</b>`}<span>${esc(x.title)}</span></span>`).join("");
+    rowsH += `<div class="wk-r ${sameDay(d, now) ? "t" : ""} ${sameDay(d, a) ? "sel" : ""}" data-wday="${ymd(d)}" style="--n:${n}" tabindex="0" role="button" aria-label="Open ${esc(fmtD(d))}">
+      <div class="wk-d"><span>${DAYS[d.getDay()].slice(0, 3)}</span><b>${d.getDate()}</b></div>
+      <div class="wk-items">${hol.length ? `<span class="pill bad">🎌 ${esc(hol[0])}</span>` : ""}${chips || (hol.length ? "" : `<span class="wk-none">Free day</span>`)}</div></div>`;
+  }
+  return `${calNav(esc(title))}<div class="wk ${fx ? "fx" : ""}">${rowsH}</div>`;
+}
+function calDay() {
+  const d = sod(calAnchor()), now = new Date(), items = agenda(d), hol = holidaysOn(d, holidayMap()), fx = S.ui.cvFx; S.ui.cvFx = 0;
+  const rel = sameDay(d, now) ? " · Today" : sameDay(d, new Date(now.getTime() + 864e5)) ? " · Tomorrow" : "";
+  return `${calNav(esc(fmtD(d) + ", " + d.getFullYear() + rel))}
+    <div class="dv ${fx ? "fx" : ""}">${hol.map(h => `<span class="pill bad">🎌 ${esc(h)}</span>`).join(" ")}
+    ${items.length ? items.map(x => itemRow(x)).join("") : `<div class="empty">Nothing on this day 🎉</div>`}</div>`;
+}
 function semCal(L, i) {
   const ph = L.phase, cal = L.cal; if (!ph && !cal) return "";
   let top = "";
@@ -244,6 +272,7 @@ function semCal(L, i) {
     const cells = [...cal.querySelectorAll(".mcal .d")]; cells.forEach((c, n) => c.style.setProperty("--n", n));
     body = `<div class="sx-cal">${cal.innerHTML}</div>`;
   }
+  if (cal) body = calTabs() + (CV() === "month" ? body : `<div class="sx-cal">${CV() === "week" ? calWeek() : calDay()}</div>`);
   return `<section class="card c8 semx ${L.now ? "sx2" : ""}" style="--i:${i}"><div class="mx-glow sx-glow"></div>${top}${top && body ? '<div class="sx-sep"></div>' : ""}${body}</section>`;
 }
 function msgCard(L, i) {
@@ -256,18 +285,29 @@ function msgCard(L, i) {
 
 VIEWS.home = () => {
   const now = new Date(), today = agenda(now), tmr = agenda(new Date(now.getTime() + 864e5)), fs = focusStats(), L = legacy(), p = L.prep || (() => "");
+  const msg = msgCard(L, 1);   // "Today's message" sits beside the hero card (same 4-column slot Focus used to have)
   let i = 0;
   return `<div class="hm2">
-    ${heroCard(now, today, tmr, i++)}${focusCard(fs, i++)}
+    ${heroCard(now, today, tmr, i++)}${msg || focusCard(fs, i++)}
     ${p(L.alert, "c12", i++)}
     ${kpiCards(now, i)}
     ${(i += 4, "")}${agendaCard(now, today, tmr, i++)}${upcomingCard(now, i++)}
     ${focusTrendCard(fs, i++)}${taskProgressCard(now, i++)}${attendanceCard(i++)}
-    ${semCal(L, i++)}${msgCard(L, i++)}${p(L.now, "c4", i++)}</div>`;
+    ${semCal(L, i++)}${msg ? focusCard(fs, i++) : ""}${p(L.now, "c4", i++)}</div>`;
 };
 BIND.home = () => {
   try { prevBind(); } catch (e) { console.error(e); }
   $$(".sx-hol").forEach(d => d.ontoggle = () => { S.ui.holOpen = d.open; });
+  const redo = () => { render.force = true; render(); };
+  $$("[data-cview]").forEach(b => b.onclick = () => {
+    const v = b.dataset.cview; if (v === CV()) return; S.ui.calView = v; S.ui.cvFx = 1;
+    if (v === "month") { const a = S.ui.calSel && parseD(S.ui.calSel); if (a) S.ui.calMonth = ymd(a).slice(0, 7); }
+    redo();
+  });
+  $$("[data-cvn]").forEach(b => b.onclick = () => { const a = calAnchor(); a.setDate(a.getDate() + (CV() === "week" ? 7 : 1) * Number(b.dataset.cvn)); S.ui.calSel = ymd(a); S.ui.calMonth = ymd(a).slice(0, 7); redo(); });
+  $$("[data-cvt]").forEach(b => b.onclick = () => { S.ui.calSel = null; S.ui.calMonth = null; redo(); });
+  $$("[data-wday]").forEach(b => { const go = () => { S.ui.calSel = b.dataset.wday; S.ui.calView = "day"; S.ui.cvFx = 1; redo(); };
+    b.onclick = go; b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
   $$("[data-dtab]").forEach(b => b.onclick = () => { S.ui.dayTab = b.dataset.dtab; render.force = true; render(); });
   $$("[data-upf]").forEach(b => b.onclick = () => { S.ui.upF = b.dataset.upf; $$("[data-upf]").forEach(x => x.classList.toggle("on", x === b)); const c = b.closest(".upcard"); if (c) c.dataset.uf = S.ui.upF; });
 };
@@ -494,4 +534,97 @@ BIND.materials = () => {
 };
 
 render.force = true; render();
+})();
+
+/* ───────── v10.2 — Notes as animated sticky notes ─────────
+ * Replaces the plain Notes list (loads last, so it wins). Same "Quick Note" sheet and fields, so saving,
+ * offline queue, sync, calendar and Telegram reminders all keep working. Colour + tilt come from the note ID. */
+(() => {
+"use strict";
+const REDUCED = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const SHEET = "Quick Note", COLORS = ["yellow", "pink", "mint", "sky", "lilac", "peach"];
+const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const seen = new Set();   // notes already on screen → only NEW notes play the drop-in
+window.addEventListener("hashchange", () => { if (route() !== "notes") seen.clear(); });
+
+function when(r) {
+  const d = parseD(r.Date); if (!d) return null;
+  const hasT = !!r.Time, at = hasT ? withTime(d, r.Time) : null;
+  const diff = Math.round((sod(d) - sod(new Date())) / 864e5);
+  const day = diff === 0 ? "Today" : diff === 1 ? "Tomorrow" : diff === -1 ? "Yesterday" : fmtD(d);
+  return { text: day + (hasT ? " · " + fmtT(r.Time) : ""), bell: hasT, late: !isDone(r.Status) && (hasT ? at < new Date() : diff < 0) };
+}
+function noteHTML(r) {
+  const h = hash(r.ID), c = COLORS[h % COLORS.length], rot = (((h >> 3) % 50) - 25) / 10;
+  const done = isDone(r.Status), w = when(r), det = r.other ? String(r.other) : "", id = esc(r.ID);
+  return `<article class="sn ${c}${done ? " done" : ""}${w && w.late ? " late" : ""}" data-note="${id}" style="--rot:${rot}deg" tabindex="0" role="button" aria-label="Edit note">
+    <i class="pin"></i>
+    <div class="sn-t">${esc(r.Note)}</div>
+    ${det ? `<div class="sn-d">${esc(det.slice(0, 220))}</div>` : ""}
+    ${r.Link ? `<a class="sn-l" href="${esc(r.Link)}" target="_blank" rel="noopener">🔗 Link</a>` : ""}
+    <div class="sn-f">${w ? `<span class="sn-w"><span class="bell">${w.bell ? "⏰" : "📅"}</span> ${esc(w.text)}</span>` : "<span></span>"}
+      ${done ? `<button class="sn-b" data-sn-reopen="${id}" title="Reopen">↺</button>` : `<button class="sn-b ok" data-sn-done="${id}" title="Done">✓</button>`}</div>
+  </article>`;
+}
+
+VIEWS.notes = () => {
+  const f = S.ui.noteFilter || "pending", all = rows(SHEET).filter(r => r.ID);
+  const pend = all.filter(r => !isDone(r.Status)).length;
+  const list = (f === "pending" ? all.filter(r => !isDone(r.Status)) : all.slice());
+  const key = r => (r.Date || "") + " " + (r.Time || r.made_time || "");
+  list.sort((a, b) => (isDone(a.Status) - isDone(b.Status)) || key(b).localeCompare(key(a)));
+  return `<form class="snq" id="snq" autocomplete="off"><span class="snq-ic">🗒</span>
+      <input id="snqi" maxlength="500" placeholder="Stick a quick note…" value="${esc(S.ui.snDraft || "")}" enterkeyhint="done">
+      <button class="btn pri" type="submit">📌 Add</button></form>
+    <div class="chips"><button class="chip ${f === "pending" ? "on" : ""}" data-nf="pending">Pending (${pend})</button><button class="chip ${f === "all" ? "on" : ""}" data-nf="all">All (${all.length})</button></div>
+    ${list.length ? `<div class="snboard">${list.map(noteHTML).join("")}</div>` : `<div class="snempty"><div class="big">🗒</div>${f === "pending" ? "Nothing stuck up — all clear! 🎉" : "No notes yet"}<div class="tiny">Type above and hit Enter to stick your first note.</div></div>`}
+    <div class="tiny" style="margin-top:10px">Tap a note to edit it. Add a date &amp; time (＋ button) to get a reminder 30 min before and on time. You can also send <b>/note text</b> to your bot.</div>
+    <button class="fab" id="fab" title="Note with date / time">＋</button>`;
+};
+
+BIND.notes = () => {
+  $$("[data-nf]").forEach(b => b.onclick = () => { S.ui.noteFilter = b.dataset.nf; render.force = true; render(); });
+  $("#fab").onclick = () => openNoteForm();
+
+  const q = $("#snq"), inp = $("#snqi");
+  inp.oninput = () => { S.ui.snDraft = inp.value; };
+  q.onsubmit = e => {
+    e.preventDefault();
+    const v = inp.value.trim();
+    if (!v) { q.classList.remove("shake"); void q.offsetWidth; q.classList.add("shake"); inp.focus(); return; }
+    S.ui.snDraft = "";
+    upsert(SHEET, { ID: uid(), Note: v, Date: todayStr(), Time: "", Status: "Pending", Link: "", other: "", made_time: hm(new Date()) });
+    toast("Note stuck 📌");
+  };
+
+  $$("[data-sn-done]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.snDone, el = b.closest(".sn"), go = () => { upsert(SHEET, { ID: id, Status: "Done" }); toast("Note done ✓"); };
+    if (REDUCED || !el) return go();
+    b.disabled = true; el.classList.add("out"); setTimeout(go, 460);   // let it fly off, then save
+  });
+  $$("[data-sn-reopen]").forEach(b => b.onclick = e => { e.stopPropagation(); upsert(SHEET, { ID: b.dataset.snReopen, Status: "Pending" }); toast("Note reopened"); });
+
+  $$(".sn").forEach(el => {
+    const open = () => openNoteForm(rows(SHEET).find(r => r.ID === el.dataset.note));
+    el.onclick = e => { if (!e.target.closest("button,a")) open(); };
+    el.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); open(); } };
+  });
+
+  let n = 0;   // staggered drop-in for notes that weren't on screen yet
+  $$(".sn").forEach(el => {
+    const id = el.dataset.note; if (seen.has(id)) return; seen.add(id);
+    el.style.setProperty("--d", Math.min(n++, 14) * 55 + "ms"); el.classList.add("pop");
+  });
+};
+
+// a sync / refresh re-draws the page: keep what the person is typing and where the cursor is
+const _rn = render;
+render = function () {
+  const ae = document.activeElement, keep = ae && ae.id === "snqi" ? [ae.selectionStart, ae.selectionEnd] : null;
+  _rn.apply(this, arguments);
+  if (keep) { const n = $("#snqi"); if (n) { n.focus(); try { n.setSelectionRange(keep[0], keep[1]); } catch (e) { } } }
+};
+render.force = _rn.force;
+if (route() === "notes") { render.force = true; render(); }   // opened straight on #notes
 })();
