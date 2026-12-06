@@ -1085,3 +1085,17 @@ body::before{opacity:1;background:
 .wk.fx .wk-r{animation:rise .45s var(--ease) backwards;animation-delay:calc(var(--n,0)*45ms)}
 .dv.fx{animation:rise .45s var(--ease) backwards}
 @media (max-width:600px){.wk-r{grid-template-columns:46px minmax(0,1fr);gap:8px;padding:8px 10px}.wk-d b{font-size:19px}}
+
+/* ───────── v10.4 · dashboard sticky-notes card ───────── */
+.snd{overflow:visible}
+.snd-h{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.snd-h h3{margin:0;display:flex;align-items:center;gap:8px;flex:1;flex-wrap:wrap}
+.snd .snq{margin-bottom:4px}
+.snd .snboard{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:24px 16px;padding:16px 2px 6px}
+.sn.mini{min-height:116px;padding:24px 13px 10px;gap:6px}
+.sn.mini .sn-t{font-size:14px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sn.more{align-items:center;justify-content:center;text-align:center;text-decoration:none;color:#0b2a55;font-weight:800;font-size:19px}
+.sn.more span{pointer-events:none}
+.snd-empty{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:10px;padding:22px 10px;border:2px dashed var(--line2);border-radius:14px;color:var(--tx2);text-align:center}
+.snd-empty .big{font-size:34px;animation:snfloat 3s ease-in-out infinite}
+@media (max-width:600px){.snd .snboard{grid-template-columns:repeat(2,1fr);gap:22px 12px}}

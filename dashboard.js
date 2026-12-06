@@ -3,6 +3,117 @@
  * • Modern SVG charts (rings, gradient bars, area lines, donut, day strip) that also upgrade Analytics / Attendance charts.
  * • One orchestrated entrance per page change, count-up numbers, live countdowns. Respects "reduce motion".
  * Nothing here touches sync, Pomodoro, PIN lock or Telegram logic. */
+/* ───────── v10.4 — Sticky notes: Notes page + dashboard card ─────────
+ * Placed BEFORE the dashboard code so window.UHNotes exists on the first render.
+ * Same "Quick Note" sheet and fields, so saving, offline queue, sync, calendar and Telegram reminders keep working.
+ * Colour + tilt come from the note ID. */
+(() => {
+"use strict";
+const REDUCED = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const SHEET = "Quick Note", COLORS = ["yellow", "pink", "mint", "sky", "lilac", "peach"];
+const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const seen = new Set();   // notes already on screen → only NEW notes play the drop-in
+window.addEventListener("hashchange", () => seen.clear());
+
+function when(r) {
+  const d = parseD(r.Date); if (!d) return null;
+  const hasT = !!r.Time, at = hasT ? withTime(d, r.Time) : null;
+  const diff = Math.round((sod(d) - sod(new Date())) / 864e5);
+  const day = diff === 0 ? "Today" : diff === 1 ? "Tomorrow" : diff === -1 ? "Yesterday" : fmtD(d);
+  return { text: day + (hasT ? " · " + fmtT(r.Time) : ""), bell: hasT, late: !isDone(r.Status) && (hasT ? at < new Date() : diff < 0), today: diff === 0 };
+}
+function noteHTML(r, mini) {
+  const h = hash(r.ID), c = COLORS[h % COLORS.length], rot = (((h >> 3) % 50) - 25) / 10;
+  const done = isDone(r.Status), w = when(r), det = r.other ? String(r.other) : "", id = esc(r.ID);
+  return `<article class="sn ${c}${mini ? " mini" : ""}${done ? " done" : ""}${w && w.late ? " late" : ""}" data-note="${id}" style="--rot:${rot}deg" tabindex="0" role="button" aria-label="Edit note">
+    <i class="pin"></i>
+    <div class="sn-t">${esc(r.Note)}</div>
+    ${det && !mini ? `<div class="sn-d">${esc(det.slice(0, 220))}</div>` : ""}
+    ${r.Link ? `<a class="sn-l" href="${esc(r.Link)}" target="_blank" rel="noopener">🔗 Link</a>` : ""}
+    <div class="sn-f">${w ? `<span class="sn-w"><span class="bell">${w.bell ? "⏰" : "📅"}</span> ${esc(w.text)}</span>` : "<span></span>"}
+      ${done ? `<button class="sn-b" data-sn-reopen="${id}" title="Reopen">↺</button>` : `<button class="sn-b ok" data-sn-done="${id}" title="Done">✓</button>`}</div>
+  </article>`;
+}
+const composer = () => `<form class="snq" id="snq" autocomplete="off"><span class="snq-ic">🗒</span>
+      <input id="snqi" maxlength="500" placeholder="Stick a quick note…" value="${esc(S.ui.snDraft || "")}" enterkeyhint="done">
+      <button class="btn pri" type="submit">📌 Add</button></form>`;
+
+VIEWS.notes = () => {
+  const f = S.ui.noteFilter || "pending", all = rows(SHEET).filter(r => r.ID);
+  const pend = all.filter(r => !isDone(r.Status)).length;
+  const list = (f === "pending" ? all.filter(r => !isDone(r.Status)) : all.slice());
+  const key = r => (r.Date || "") + " " + (r.Time || r.made_time || "");
+  list.sort((a, b) => (isDone(a.Status) - isDone(b.Status)) || key(b).localeCompare(key(a)));
+  return `${composer()}
+    <div class="chips"><button class="chip ${f === "pending" ? "on" : ""}" data-nf="pending">Pending (${pend})</button><button class="chip ${f === "all" ? "on" : ""}" data-nf="all">All (${all.length})</button></div>
+    ${list.length ? `<div class="snboard">${list.map(r => noteHTML(r)).join("")}</div>` : `<div class="snempty"><div class="big">🗒</div>${f === "pending" ? "Nothing stuck up — all clear! 🎉" : "No notes yet"}<div class="tiny">Type above and hit Enter to stick your first note.</div></div>`}
+    <div class="tiny" style="margin-top:10px">Tap a note to edit it. Add a date &amp; time (＋ button) to get a reminder 30 min before and on time. You can also send <b>/note text</b> to your bot.</div>
+    <button class="fab" id="fab" title="Note with date / time">＋</button>`;
+};
+
+// Dashboard card: pending notes, overdue / today first, newest next
+function dashCard(i) {
+  const key = r => (r.Date || "") + " " + (r.Time || r.made_time || "");
+  const rank = r => { const w = when(r); return w && w.late ? 0 : w && w.today ? 1 : 2; };
+  const all = rows(SHEET).filter(r => r.ID && !isDone(r.Status)).sort((a, b) => rank(a) - rank(b) || key(b).localeCompare(key(a)));
+  const shown = all.length > 5 ? all.slice(0, 4) : all, more = all.length - shown.length;   // 5 notes, or 4 + a "+N more" tile
+  const late = all.filter(r => rank(r) === 0).length;
+  return `<section class="card c12 snd" style="--i:${i}">
+    <div class="snd-h"><h3>🗒 Sticky notes <span class="pill acc">${all.length}</span>${late ? `<span class="pill bad">${late} overdue</span>` : ""}</h3><a class="small" href="#notes">All notes →</a></div>
+    ${composer()}
+    ${shown.length ? `<div class="snboard">${shown.map(r => noteHTML(r, true)).join("")}${more > 0 ? `<a class="sn mini more sky" href="#notes" style="--rot:1.5deg"><i class="pin"></i><span>+${more} more</span></a>` : ""}</div>`
+      : `<div class="snd-empty"><span class="big">🗒</span><b>Nothing stuck up</b><span class="tiny">Type above and press Enter — your quick reminders live here.</span></div>`}
+  </section>`;
+}
+
+function bindBoard() {
+  const q = $("#snq"), inp = $("#snqi");
+  if (q && inp) {
+    inp.oninput = () => { S.ui.snDraft = inp.value; };
+    q.onsubmit = e => {
+      e.preventDefault();
+      const v = inp.value.trim();
+      if (!v) { q.classList.remove("shake"); void q.offsetWidth; q.classList.add("shake"); inp.focus(); return; }
+      S.ui.snDraft = "";
+      upsert(SHEET, { ID: uid(), Note: v, Date: todayStr(), Time: "", Status: "Pending", Link: "", other: "", made_time: hm(new Date()) });
+      toast("Note stuck 📌");
+    };
+  }
+  $$("[data-sn-done]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.snDone, el = b.closest(".sn"), go = () => { upsert(SHEET, { ID: id, Status: "Done" }); toast("Note done ✓"); };
+    if (REDUCED || !el) return go();
+    b.disabled = true; el.classList.add("out"); setTimeout(go, 460);   // let it fly off, then save
+  });
+  $$("[data-sn-reopen]").forEach(b => b.onclick = e => { e.stopPropagation(); upsert(SHEET, { ID: b.dataset.snReopen, Status: "Pending" }); toast("Note reopened"); });
+  $$(".sn[data-note]").forEach(el => {
+    const open = () => openNoteForm(rows(SHEET).find(r => r.ID === el.dataset.note));
+    el.onclick = e => { if (!e.target.closest("button,a")) open(); };
+    el.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); open(); } };
+  });
+  let n = 0;   // staggered drop-in for notes that weren't on screen yet
+  $$(".sn").forEach(el => {
+    const id = el.dataset.note || "more"; if (seen.has(id)) return; seen.add(id);
+    el.style.setProperty("--d", (el.closest(".snd") ? 350 : 0) + Math.min(n++, 14) * 55 + "ms"); el.classList.add("pop");
+  });
+}
+BIND.notes = () => {
+  $$("[data-nf]").forEach(b => b.onclick = () => { S.ui.noteFilter = b.dataset.nf; render.force = true; render(); });
+  $("#fab").onclick = () => openNoteForm();
+  bindBoard();
+};
+window.UHNotes = { card: dashCard, bind: bindBoard };
+
+// a sync / refresh re-draws the page: keep what the person is typing and where the cursor is
+const _rn = render;
+render = function () {
+  const ae = document.activeElement, keep = ae && ae.id === "snqi" ? [ae.selectionStart, ae.selectionEnd] : null;
+  _rn.apply(this, arguments);
+  if (keep) { const n = $("#snqi"); if (n) { n.focus(); try { n.setSelectionRange(keep[0], keep[1]); } catch (e) { } } }
+};
+render.force = _rn.force;
+})();
+
 (() => {
 "use strict";
 const prevHome = VIEWS.home, prevBind = BIND.home;
@@ -291,12 +402,13 @@ VIEWS.home = () => {
     ${heroCard(now, today, tmr, i++)}${msg || focusCard(fs, i++)}
     ${p(L.alert, "c12", i++)}
     ${kpiCards(now, i)}
-    ${(i += 4, "")}${agendaCard(now, today, tmr, i++)}${upcomingCard(now, i++)}
+    ${(i += 4, "")}${window.UHNotes ? UHNotes.card(i++) : ""}${agendaCard(now, today, tmr, i++)}${upcomingCard(now, i++)}
     ${focusTrendCard(fs, i++)}${taskProgressCard(now, i++)}${attendanceCard(i++)}
     ${semCal(L, i++)}${msg ? focusCard(fs, i++) : ""}${p(L.now, "c4", i++)}</div>`;
 };
 BIND.home = () => {
   try { prevBind(); } catch (e) { console.error(e); }
+  try { if (window.UHNotes) UHNotes.bind(); } catch (e) { console.error(e); }
   $$(".sx-hol").forEach(d => d.ontoggle = () => { S.ui.holOpen = d.open; });
   const redo = () => { render.force = true; render(); };
   $$("[data-cview]").forEach(b => b.onclick = () => {
@@ -534,97 +646,4 @@ BIND.materials = () => {
 };
 
 render.force = true; render();
-})();
-
-/* ───────── v10.2 — Notes as animated sticky notes ─────────
- * Replaces the plain Notes list (loads last, so it wins). Same "Quick Note" sheet and fields, so saving,
- * offline queue, sync, calendar and Telegram reminders all keep working. Colour + tilt come from the note ID. */
-(() => {
-"use strict";
-const REDUCED = matchMedia("(prefers-reduced-motion:reduce)").matches;
-const SHEET = "Quick Note", COLORS = ["yellow", "pink", "mint", "sky", "lilac", "peach"];
-const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
-const seen = new Set();   // notes already on screen → only NEW notes play the drop-in
-window.addEventListener("hashchange", () => { if (route() !== "notes") seen.clear(); });
-
-function when(r) {
-  const d = parseD(r.Date); if (!d) return null;
-  const hasT = !!r.Time, at = hasT ? withTime(d, r.Time) : null;
-  const diff = Math.round((sod(d) - sod(new Date())) / 864e5);
-  const day = diff === 0 ? "Today" : diff === 1 ? "Tomorrow" : diff === -1 ? "Yesterday" : fmtD(d);
-  return { text: day + (hasT ? " · " + fmtT(r.Time) : ""), bell: hasT, late: !isDone(r.Status) && (hasT ? at < new Date() : diff < 0) };
-}
-function noteHTML(r) {
-  const h = hash(r.ID), c = COLORS[h % COLORS.length], rot = (((h >> 3) % 50) - 25) / 10;
-  const done = isDone(r.Status), w = when(r), det = r.other ? String(r.other) : "", id = esc(r.ID);
-  return `<article class="sn ${c}${done ? " done" : ""}${w && w.late ? " late" : ""}" data-note="${id}" style="--rot:${rot}deg" tabindex="0" role="button" aria-label="Edit note">
-    <i class="pin"></i>
-    <div class="sn-t">${esc(r.Note)}</div>
-    ${det ? `<div class="sn-d">${esc(det.slice(0, 220))}</div>` : ""}
-    ${r.Link ? `<a class="sn-l" href="${esc(r.Link)}" target="_blank" rel="noopener">🔗 Link</a>` : ""}
-    <div class="sn-f">${w ? `<span class="sn-w"><span class="bell">${w.bell ? "⏰" : "📅"}</span> ${esc(w.text)}</span>` : "<span></span>"}
-      ${done ? `<button class="sn-b" data-sn-reopen="${id}" title="Reopen">↺</button>` : `<button class="sn-b ok" data-sn-done="${id}" title="Done">✓</button>`}</div>
-  </article>`;
-}
-
-VIEWS.notes = () => {
-  const f = S.ui.noteFilter || "pending", all = rows(SHEET).filter(r => r.ID);
-  const pend = all.filter(r => !isDone(r.Status)).length;
-  const list = (f === "pending" ? all.filter(r => !isDone(r.Status)) : all.slice());
-  const key = r => (r.Date || "") + " " + (r.Time || r.made_time || "");
-  list.sort((a, b) => (isDone(a.Status) - isDone(b.Status)) || key(b).localeCompare(key(a)));
-  return `<form class="snq" id="snq" autocomplete="off"><span class="snq-ic">🗒</span>
-      <input id="snqi" maxlength="500" placeholder="Stick a quick note…" value="${esc(S.ui.snDraft || "")}" enterkeyhint="done">
-      <button class="btn pri" type="submit">📌 Add</button></form>
-    <div class="chips"><button class="chip ${f === "pending" ? "on" : ""}" data-nf="pending">Pending (${pend})</button><button class="chip ${f === "all" ? "on" : ""}" data-nf="all">All (${all.length})</button></div>
-    ${list.length ? `<div class="snboard">${list.map(noteHTML).join("")}</div>` : `<div class="snempty"><div class="big">🗒</div>${f === "pending" ? "Nothing stuck up — all clear! 🎉" : "No notes yet"}<div class="tiny">Type above and hit Enter to stick your first note.</div></div>`}
-    <div class="tiny" style="margin-top:10px">Tap a note to edit it. Add a date &amp; time (＋ button) to get a reminder 30 min before and on time. You can also send <b>/note text</b> to your bot.</div>
-    <button class="fab" id="fab" title="Note with date / time">＋</button>`;
-};
-
-BIND.notes = () => {
-  $$("[data-nf]").forEach(b => b.onclick = () => { S.ui.noteFilter = b.dataset.nf; render.force = true; render(); });
-  $("#fab").onclick = () => openNoteForm();
-
-  const q = $("#snq"), inp = $("#snqi");
-  inp.oninput = () => { S.ui.snDraft = inp.value; };
-  q.onsubmit = e => {
-    e.preventDefault();
-    const v = inp.value.trim();
-    if (!v) { q.classList.remove("shake"); void q.offsetWidth; q.classList.add("shake"); inp.focus(); return; }
-    S.ui.snDraft = "";
-    upsert(SHEET, { ID: uid(), Note: v, Date: todayStr(), Time: "", Status: "Pending", Link: "", other: "", made_time: hm(new Date()) });
-    toast("Note stuck 📌");
-  };
-
-  $$("[data-sn-done]").forEach(b => b.onclick = e => {
-    e.stopPropagation();
-    const id = b.dataset.snDone, el = b.closest(".sn"), go = () => { upsert(SHEET, { ID: id, Status: "Done" }); toast("Note done ✓"); };
-    if (REDUCED || !el) return go();
-    b.disabled = true; el.classList.add("out"); setTimeout(go, 460);   // let it fly off, then save
-  });
-  $$("[data-sn-reopen]").forEach(b => b.onclick = e => { e.stopPropagation(); upsert(SHEET, { ID: b.dataset.snReopen, Status: "Pending" }); toast("Note reopened"); });
-
-  $$(".sn").forEach(el => {
-    const open = () => openNoteForm(rows(SHEET).find(r => r.ID === el.dataset.note));
-    el.onclick = e => { if (!e.target.closest("button,a")) open(); };
-    el.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); open(); } };
-  });
-
-  let n = 0;   // staggered drop-in for notes that weren't on screen yet
-  $$(".sn").forEach(el => {
-    const id = el.dataset.note; if (seen.has(id)) return; seen.add(id);
-    el.style.setProperty("--d", Math.min(n++, 14) * 55 + "ms"); el.classList.add("pop");
-  });
-};
-
-// a sync / refresh re-draws the page: keep what the person is typing and where the cursor is
-const _rn = render;
-render = function () {
-  const ae = document.activeElement, keep = ae && ae.id === "snqi" ? [ae.selectionStart, ae.selectionEnd] : null;
-  _rn.apply(this, arguments);
-  if (keep) { const n = $("#snqi"); if (n) { n.focus(); try { n.setSelectionRange(keep[0], keep[1]); } catch (e) { } } }
-};
-render.force = _rn.force;
-if (route() === "notes") { render.force = true; render(); }   // opened straight on #notes
 })();
