@@ -1,6 +1,6 @@
 /* UniHelp service worker — caches the app shell so it opens fully offline.
  * Google Apps Script API calls always go to the network (never cached). */
-const VERSION = "unihelp-v10.4.0";
+const VERSION = "unihelp-v10.5.0";
 const SHELL = ["./", "index.html", "unihelp.js", "dashboard.js", "unihelp.css", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 
 self.addEventListener("install", e => {
