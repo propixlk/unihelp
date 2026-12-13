@@ -343,37 +343,86 @@ function bindItemActions(root = document) {
   $$("[data-done]", root).forEach(b => b.onclick = e => { e.stopPropagation(); markDone(b.dataset.done); });
   $$("[data-focus]", root).forEach(b => b.onclick = e => { e.stopPropagation(); T.linkTask(b.dataset.focus); location.hash = "#focus"; });
   $$("[data-edit]", root).forEach(b => b.onclick = e => { e.stopPropagation(); openTaskForm(rows("Main Table").find(r => r.ID === b.dataset.edit)); });
-  $$("[data-ndone]", root).forEach(b => b.onclick = e => { e.stopPropagation(); upsert("Quick Note", { ID: b.dataset.ndone, Status: "Done" }); toast("Note done ✓"); });
+  $$("[data-ndone]", root).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.ndone;
+    const card = b.closest && b.closest(".sticky-note");
+    const commit = () => { upsert("Quick Note", { ID: id, Status: "Done" }); toast("Reminder done ✓"); };
+    if (card && !matchMedia("(prefers-reduced-motion:reduce)").matches) {
+      card.classList.add("is-peeling");
+      setTimeout(commit, 250);
+    } else commit();
+  });
 }
 function markDone(id) { upsert("Main Table", { ID: id, Status: "Done ✅" }); toast("Marked done ✅"); }
 
 // ── Tasks
 VIEWS.tasks = () => {
   const u = S.ui, now = new Date();
-  let list = rows("Main Table").filter(r => r.ID).map(r => ({ r, k: mainKey(r) }));
-  if (u.taskType) list = list.filter(x => norm(x.r.Type) === norm(u.taskType));
-  if (u.taskSem) list = list.filter(x => u.taskSem === "__none" ? !String(x.r.Semester || "").trim() : String(x.r.Semester || "").trim() === u.taskSem);
-  if (u.taskQ) { const q = u.taskQ.toLowerCase(); list = list.filter(x => [x.r.Name, x.r.Subject, subjName(x.r.Subject), x.r.Note, x.r.Location].join(" ").toLowerCase().includes(q)); }
-  if (u.taskFilter === "pending") list = list.filter(x => !isDone(x.r.Status));
-  if (u.taskFilter === "overdue") list = list.filter(x => !isDone(x.r.Status) && x.k && x.k.date < now);
-  if (u.taskFilter === "done") list = list.filter(x => isDone(x.r.Status));
+  const isOver = (r, k) => !isDone(r.Status) && k && (k.hasTime ? k.date < now : dayDiff(now, k.date) < 0);
+  let base = rows("Main Table").filter(r => r.ID).map(r => ({ r, k: mainKey(r) }));
+  if (u.taskType) base = base.filter(x => norm(x.r.Type) === norm(u.taskType));
+  if (u.taskSem) base = base.filter(x => u.taskSem === "__none" ? !String(x.r.Semester || "").trim() : String(x.r.Semester || "").trim() === u.taskSem);
+  if (u.taskQ) { const q = u.taskQ.toLowerCase(); base = base.filter(x => [x.r.Name, x.r.Subject, subjName(x.r.Subject), x.r.Note, x.r.Location, x.r["Exam Type"]].join(" ").toLowerCase().includes(q)); }
+  const cnt = {
+    pending: base.filter(x => !isDone(x.r.Status)).length,
+    overdue: base.filter(x => isOver(x.r, x.k)).length,
+    done: base.filter(x => isDone(x.r.Status)).length,
+    all: base.length
+  };
+  let list = base;
+  if (u.taskFilter === "pending") list = base.filter(x => !isDone(x.r.Status));
+  else if (u.taskFilter === "overdue") list = base.filter(x => isOver(x.r, x.k));
+  else if (u.taskFilter === "done") list = base.filter(x => isDone(x.r.Status));
   const asc = u.taskFilter === "pending" || u.taskFilter === "overdue";
-  list.sort((a, b) => ((a.k ? a.k.date : 9e15) - (b.k ? b.k.date : 9e15)) * (asc ? 1 : -1));
-  const chip = (v, l) => `<button class="chip ${u.taskFilter === v ? "on" : ""}" data-tf="${v}">${l}</button>`;
+  list = list.slice().sort((a, b) => ((a.k ? a.k.date : 9e15) - (b.k ? b.k.date : 9e15)) * (asc ? 1 : -1));
+  const chip = (v, l, n, warn) => `<button type="button" class="chip ${u.taskFilter === v ? "on" : ""} ${warn ? "warn" : ""}" data-tf="${v}">${l}<i>${n}</i></button>`;
   const taskSems = [...new Set([...semesters(), ...rows("Main Table").map(r => String(r.Semester || "").trim()).filter(Boolean)])].sort();
-  return `<div class="row wrap" style="margin-bottom:12px"><input type="search" id="tq" placeholder="🔍 Search tasks, subjects…" value="${esc(u.taskQ)}" style="flex:1;min-width:200px">
-    <select id="tsem" style="width:auto"><option value="">All semesters</option>${taskSems.map(s => `<option value="${esc(s)}" ${u.taskSem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}<option value="__none" ${u.taskSem === "__none" ? "selected" : ""}>No semester</option></select>
-    <select id="tt" style="width:auto"><option value="">All types</option>${TYPES.map(t => `<option ${u.taskType === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-  <div class="chips">${chip("pending", "Pending")}${chip("overdue", "Overdue")}${chip("done", "Finished")}${chip("all", "All")}</div>
-  <div class="card">${list.length ? list.map(({ r, k }) => {
-    const n = k ? dayDiff(now, k.date) : null;
-    return `<div class="item" data-edit="${esc(r.ID)}" style="cursor:pointer"><div class="em">${typeEmoji(r.Type)}</div><div class="bd">
-      <div class="tt">${esc(r.Name || r.Type)} ${r.Priority === "High" ? '<span class="pill bad">High</span>' : r.Priority ? `<span class="pill warn">${esc(r.Priority)}</span>` : ""}</div>
-      <div class="mt">${k ? esc(fmtD(k.date)) + (k.hasTime ? " " + esc(fmtT(k.time)) : "") + (!isDone(r.Status) ? ` · <b style="color:${n < 0 ? "var(--bad)" : n <= 2 ? "var(--warn)" : "inherit"}">${esc(rel(n))}</b>` : "") : "No date"}
-      ${r.Subject ? " · " + esc(subjName(r.Subject)) : ""}${r.Location ? " · 📍" + esc(r.Location) : ""}</div>
-      <div style="margin-top:4px">${statusPill(r.Status)} <span class="pill">${esc(r.Type || "")}</span></div></div>${thumbOf(r)}
-      ${!isDone(r.Status) ? `<div class="acts"><button class="btn sm" data-done="${esc(r.ID)}">✓</button><button class="btn sm" data-focus="${esc(r.ID)}">▶</button></div>` : ""}</div>`;
-  }).join("") : `<div class="empty">No items here</div>`}</div>
+  const hasFilter = !!(u.taskQ || u.taskSem || u.taskType);
+  return `<div class="task-toolbar">
+    <div class="filter-bar">
+      <input type="search" id="tq" placeholder="🔍 Search tasks, subjects…" value="${esc(u.taskQ || "")}">
+      <select id="tsem" aria-label="Filter by semester"><option value="">All semesters</option>${taskSems.map(s => `<option value="${esc(s)}" ${u.taskSem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}<option value="__none" ${u.taskSem === "__none" ? "selected" : ""}>No semester</option></select>
+      <select id="tt" aria-label="Filter by type"><option value="">All types</option>${TYPES.map(t => `<option ${u.taskType === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+      <button type="button" class="btn pri task-add-btn" id="tadd">＋ New task</button>
+    </div>
+    <div class="chips task-chips">${chip("pending", "Pending", cnt.pending)}${chip("overdue", "Overdue", cnt.overdue, cnt.overdue > 0)}${chip("done", "Finished", cnt.done)}${chip("all", "All", cnt.all)}${hasFilter ? `<button type="button" class="chip" id="tclr">✕ Clear</button>` : ""}</div>
+  </div>
+  <div class="card task-board ${list.length ? "" : "empty"}">${list.length ? list.map(({ r, k }) => {
+    const done = isDone(r.Status), n = k ? dayDiff(now, k.date) : null, over = isOver(r, k);
+    const dueSoon = !done && !over && n !== null && n <= 2;
+    const urg = done ? "is-done" : over ? "is-over" : r.Priority === "High" ? "is-high" : dueSoon ? "is-soon" : "";
+    const dateLbl = k ? `${fmtD(k.date)}${k.hasTime ? " · " + fmtT(k.time) : ""}` : "No date";
+    const relLbl = k && !done ? rel(n) : "";
+    return `<div class="item task-card ${urg}" data-edit="${esc(r.ID)}" tabindex="0">
+      <div class="task-head">
+        <div class="em task-ico">${typeEmoji(r.Type)}</div>
+        <div class="bd">
+          <div class="tt">${esc(r.Name || r.Type)}</div>
+          <div class="mt">
+            ${r.Subject ? `<span class="task-sub">${esc(subjName(r.Subject))}</span>` : ""}
+            ${r["Exam Type"] ? `<span>${esc(r["Exam Type"])}</span>` : ""}
+            ${r.Location ? `<span>📍 ${esc(r.Location)}</span>` : ""}
+          </div>
+        </div>
+        ${thumbOf(r)}
+      </div>
+      <div class="task-meta">
+        <span class="task-date ${over ? "bad" : dueSoon ? "warn" : ""}">📅 ${esc(dateLbl)}${relLbl ? ` · <b>${esc(relLbl)}</b>` : ""}</span>
+      </div>
+      <div class="task-foot">
+        <div class="task-tags">
+          ${statusPill(r.Status)}
+          ${r.Type ? `<span class="pill">${esc(r.Type)}</span>` : ""}
+          ${r.Priority === "High" ? '<span class="pill bad">High</span>' : r.Priority ? `<span class="pill warn">${esc(r.Priority)}</span>` : ""}
+          ${!u.taskSem && r.Semester ? `<span class="pill">${esc(r.Semester)}</span>` : ""}
+        </div>
+        <div class="acts">${!done
+          ? `<button type="button" class="btn sm" data-done="${esc(r.ID)}" title="Mark done">✓ Done</button><button type="button" class="btn sm pri" data-focus="${esc(r.ID)}" title="Focus on this">▶ Focus</button>`
+          : `<button type="button" class="btn sm" data-edit="${esc(r.ID)}" title="Edit task">✎ Edit</button>`}</div>
+      </div>
+    </div>`;
+  }).join("") : `<div class="empty2"><div class="eic">✅</div><b>No matching tasks</b><span>Try changing your filters or add a new task.</span><button type="button" class="btn sm pri" id="temptyadd">＋ New task</button></div>`}</div>
   <button class="fab" id="fab" title="Add">＋</button>`;
 };
 BIND.tasks = () => {
@@ -382,7 +431,9 @@ BIND.tasks = () => {
   $("#tt").onchange = e => { S.ui.taskType = e.target.value; render.force = true; render(); };
   $("#tsem").onchange = e => { S.ui.taskSem = e.target.value; render.force = true; render(); };
   $("#tq").oninput = e => { S.ui.taskQ = e.target.value; clearTimeout(BIND._q); BIND._q = setTimeout(() => { render.force = true; render(); const i = $("#tq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
-  $("#fab").onclick = () => openTaskForm();
+  if ($("#tclr")) $("#tclr").onclick = () => { S.ui.taskQ = ""; S.ui.taskSem = ""; S.ui.taskType = ""; render.force = true; render(); };
+  $("#fab").onclick = $("#tadd").onclick = () => openTaskForm();
+  if ($("#temptyadd")) $("#temptyadd").onclick = () => openTaskForm();
 };
 
 // ── Generic form
@@ -606,30 +657,220 @@ VIEWS.materials = () => {
   <div class="tiny" style="margin-top:10px">Files uploaded through AppSheet are stored in your Google Drive "UNILOG_Files" folder. To open from here, put a Google Drive share link in the File field.</div>
   <button class="fab" id="fab">＋</button>`;
 };
-// ── Notes
+// ── Notes (Sticky Quick Reminders)
+const STICKY_COLORS = ["amber", "cyan", "violet", "rose", "mint"];
+const NOTE_META_KEY = "uh_note_meta";
+const loadNoteMeta = () => load(NOTE_META_KEY, {}) || {};
+const hashStr = s => { let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return Math.abs(h); };
+function noteMeta(id, fallbackText = "") {
+  const all = loadNoteMeta(), m = all[String(id)] || {};
+  const color = STICKY_COLORS.includes(m.color) ? m.color : STICKY_COLORS[hashStr(String(id || fallbackText)) % STICKY_COLORS.length];
+  return { color, pinned: !!m.pinned };
+}
+function setNoteMeta(id, patch) {
+  const all = loadNoteMeta(), k = String(id);
+  all[k] = Object.assign({}, all[k] || {}, patch);
+  save(NOTE_META_KEY, all);
+}
+function noteReminderInfo(r, now = new Date()) {
+  if (!r.Date) return { text: "Sticky note", cls: "", sortAt: 9e15 };
+  const d = parseD(r.Date);
+  if (!d) return { text: r.Date, cls: "", sortAt: 9e15 };
+  const dt = r.Time ? withTime(d, r.Time) : sod(d);
+  const diffDays = dayDiff(now, d);
+  const done = isDone(r.Status);
+  const ms = dt.getTime() - now.getTime();
+  const over = !done && (r.Time ? ms < 0 : diffDays < 0);
+  const imminent = !done && !over && (r.Time ? ms <= 2 * 36e5 : diffDays === 0);
+  const dayLbl = diffDays === 0 ? "Today" : diffDays === 1 ? "Tomorrow" : diffDays === -1 ? "Yesterday" : diffDays < -1 ? `${-diffDays}d overdue` : fmtD(d);
+  const timeLbl = r.Time ? " · " + fmtT(r.Time) : "";
+  return {
+    text: (over ? "⏰ " : imminent ? "🔔 " : "📅 ") + dayLbl + timeLbl,
+    cls: over ? "over" : imminent ? "soon" : "",
+    sortAt: dt.getTime()
+  };
+}
+function stickyCardHTML(r, idx = 0, now = new Date(), compact = false) {
+  const meta = noteMeta(r.ID, r.Note), done = isDone(r.Status), rem = noteReminderInfo(r, now);
+  const isNew = S.ui.justAddedNote && String(S.ui.justAddedNote) === String(r.ID);
+  const tilt = ((idx % 4) === 0 ? -1.1 : (idx % 4) === 1 ? 0.9 : (idx % 4) === 2 ? -0.6 : 1.15);
+  return `<article class="sticky-note st-${meta.color} ${meta.pinned ? "is-pinned" : ""} ${done ? "is-done" : ""} ${isNew ? "sticky-new" : ""}" data-note="${esc(r.ID)}" style="--si:${Math.min(idx, 10)};--tilt:${tilt}deg">
+    <div class="sticky-top">
+      <button type="button" class="sticky-pin ${meta.pinned ? "on" : ""}" data-npin="${esc(r.ID)}" title="${meta.pinned ? "Unpin" : "Pin to top"}" aria-label="Pin reminder">📌</button>
+      <span class="sticky-rem ${rem.cls}">${esc(rem.text)}</span>
+      ${compact ? "" : `<button type="button" class="sticky-col" data-ncol="${esc(r.ID)}" title="Change color" aria-label="Change sticky color"><i></i></button>`}
+    </div>
+    <div class="sticky-body">
+      <div class="sticky-txt">${esc(r.Note)}</div>
+      ${!compact && r.other ? `<div class="sticky-desc">${esc(String(r.other).slice(0, 220))}</div>` : ""}
+      ${!compact && r.Link ? `<a class="sticky-link" href="${esc(r.Link)}" target="_blank" rel="noopener">🔗 Open link</a>` : ""}
+    </div>
+    <div class="sticky-foot">
+      <span class="sticky-stamp">${done ? statusPill(r.Status || "Done") : (r.made_time ? esc(fmtT(r.made_time)) : "")}</span>
+      <div class="acts">
+        ${!compact ? `<button type="button" class="btn sm" data-nedit="${esc(r.ID)}" title="Edit">✎</button>` : ""}
+        ${!done
+          ? `<button type="button" class="btn sm sticky-done-btn" data-ndone="${esc(r.ID)}" title="Mark done">✓${compact ? "" : " Done"}</button>`
+          : `<button type="button" class="btn sm" data-nreopen="${esc(r.ID)}" title="Restore to pending">↻</button>`}
+      </div>
+    </div>
+  </article>`;
+}
+window.UniSticky = { STICKY_COLORS, noteMeta, setNoteMeta, noteReminderInfo, stickyCardHTML };
+
 VIEWS.notes = () => {
-  const f = S.ui.noteFilter;
-  let list = rows("Quick Note").filter(r => r.ID);
-  if (f === "pending") list = list.filter(r => !isDone(r.Status));
-  list.sort((a, b) => String(b.Date || "").localeCompare(String(a.Date || "")));
-  return `<div class="chips"><button class="chip ${f === "pending" ? "on" : ""}" data-nf="pending">Pending</button><button class="chip ${f === "all" ? "on" : ""}" data-nf="all">All</button></div>
-  <div class="card">${list.map(r => `<div class="item" data-note="${esc(r.ID)}" style="cursor:pointer"><div class="em">🗒</div><div class="bd"><div class="tt">${esc(r.Note)}</div>
-    <div class="mt">${r.Date ? esc(fmtD(parseD(r.Date))) : ""} ${r.Time ? esc(fmtT(r.Time)) : ""} ${statusPill(r.Status || "Pending")}</div>
-    ${r.other ? `<div class="mt" style="white-space:pre-wrap">${esc(String(r.other).slice(0, 200))}</div>` : ""}${r.Link ? `<a class="small" href="${esc(r.Link)}" target="_blank" rel="noopener">🔗 Link</a>` : ""}</div>
-    ${!isDone(r.Status) ? `<div class="acts"><button class="btn sm" data-ndone="${esc(r.ID)}">✓</button></div>` : ""}</div>`).join("") || `<div class="empty">No notes</div>`}</div>
-  <div class="tiny" style="margin-top:10px">Notes with a date & time get Telegram reminders 30 min before and on time. You can also send <b>/note text</b> to your bot.</div>
-  <button class="fab" id="fab">＋</button>`;
+  const u = S.ui, f = u.noteFilter || "pending", q = (u.noteQ || "").toLowerCase(), now = new Date();
+  const qDate = u.noteQuickDate || "today", qCol = STICKY_COLORS.includes(u.noteQuickColor) ? u.noteQuickColor : "amber";
+  let base = rows("Quick Note").filter(r => r.ID);
+  if (q) base = base.filter(r => [r.Note, r.other, r.Date].join(" ").toLowerCase().includes(q));
+  const isUpc = r => !isDone(r.Status) && !!r.Date;
+  const cnt = {
+    pending: base.filter(r => !isDone(r.Status)).length,
+    upcoming: base.filter(isUpc).length,
+    done: base.filter(r => isDone(r.Status)).length,
+    all: base.length
+  };
+  let list = base;
+  if (f === "pending") list = base.filter(r => !isDone(r.Status));
+  else if (f === "upcoming") list = base.filter(isUpc);
+  else if (f === "done") list = base.filter(r => isDone(r.Status));
+  list = list.slice().sort((a, b) => {
+    const ma = noteMeta(a.ID, a.Note), mb = noteMeta(b.ID, b.Note);
+    if (ma.pinned !== mb.pinned) return ma.pinned ? -1 : 1;
+    const da = isDone(a.Status), db = isDone(b.Status);
+    if (da !== db) return da ? 1 : -1;
+    const ra = noteReminderInfo(a, now).sortAt, rb = noteReminderInfo(b, now).sortAt;
+    if (ra !== rb) return ra - rb;
+    return String(b.ID).localeCompare(String(a.ID));
+  });
+  const chip = (v, l, n) => `<button type="button" class="chip ${f === v ? "on" : ""}" data-nf="${v}">${l}<i>${n}</i></button>`;
+  const dChip = (v, l) => `<button type="button" class="chip sm ${qDate === v ? "on" : ""}" data-nqd="${v}">${l}</button>`;
+  const out = `<div class="card sticky-quick st-${qCol}">
+    <div class="sticky-quick-row">
+      <input type="text" id="nqadd" maxlength="180" placeholder="🗒 Jot a quick sticky reminder…" value="${esc(u.noteDraft || "")}">
+      <button type="button" class="btn pri" id="nqbtn">📌 Stick it</button>
+      <button type="button" class="btn" id="nqfull" title="Add with details, link or custom date">⚙ More</button>
+    </div>
+    <div class="sticky-quick-opts">
+      <div class="sticky-qdates">${dChip("today", "Today")}${dChip("tmr", "Tomorrow")}${dChip("none", "No date")}
+        <input type="time" id="nqtime" aria-label="Reminder time" value="${esc(u.noteQuickTime || "")}" title="Optional reminder time">
+      </div>
+      <div class="sticky-palette" role="group" aria-label="Sticky color">
+        ${STICKY_COLORS.map(c => `<button type="button" class="spal st-${c} ${qCol === c ? "on" : ""}" data-nqc="${c}" title="${c}"></button>`).join("")}
+      </div>
+    </div>
+  </div>
+  <div class="filter-bar note-filters">
+    <input type="search" id="nq" placeholder="🔍 Search reminders…" value="${esc(u.noteQ || "")}">
+    <div class="chips note-chips">${chip("pending", "Pending", cnt.pending)}${chip("upcoming", "Timed", cnt.upcoming)}${chip("done", "Done", cnt.done)}${chip("all", "All", cnt.all)}</div>
+  </div>
+  ${list.length ? `<div class="sticky-grid">${list.map((r, i) => stickyCardHTML(r, i, now, false)).join("")}</div>`
+    : `<div class="card empty2"><div class="eic">🗒</div><b>${base.length ? "No sticky notes in this view" : "Your sticky board is clear"}</b><span>Jot a quick reminder above or tap ＋ to stick one.</span></div>`}
+  <div class="tiny" style="margin-top:12px">Reminders with a date &amp; time trigger in-app &amp; Telegram alerts 30 min before and on time. You can also send <b>/note text</b> to your bot.</div>
+  <button class="fab" id="fab" title="New sticky note">＋</button>`;
+  S.ui.justAddedNote = null;
+  return out;
 };
 function openNoteForm(row) {
-  openForm({ title: row ? "Edit note" : "Quick note", sheet: "Quick Note", row, fields: [
-    { k: "Note", full: true, req: true }, { k: "Date", type: "date", def: todayStr }, { k: "Time", type: "time" },
+  const id = row && row.ID ? row.ID : null;
+  const curMeta = id ? noteMeta(id, row.Note) : { color: S.ui.noteQuickColor || "amber", pinned: false };
+  const form = openForm({ title: row ? "Edit sticky reminder" : "New sticky reminder", sheet: "Quick Note", row, fields: [
+    { k: "Note", label: "Reminder", type: "textarea", full: true, req: true },
+    { k: "Date", type: "date", def: todayStr }, { k: "Time", type: "time" },
     { k: "Status", type: "select", options: ["Pending", "Done"], def: "Pending" }, { k: "Link", type: "url" },
     { k: "other", label: "Details", type: "textarea", full: true }, { k: "made_time", label: "Created", type: "time", def: () => hm(new Date()) }] });
+  let selColor = curMeta.color, selPin = curMeta.pinned;
+  const picker = document.createElement("div");
+  picker.className = "f full sticky-form-meta";
+  picker.innerHTML = `<div class="row wrap" style="gap:10px;justify-content:space-between">
+    <div class="row" style="gap:8px"><span class="tiny" style="font-weight:600">Color</span>
+      <div class="sticky-palette">${STICKY_COLORS.map(c => `<button type="button" class="spal st-${c} ${selColor === c ? "on" : ""}" data-fcol="${c}"></button>`).join("")}</div>
+    </div>
+    <label class="row" style="gap:6px;cursor:pointer;font-size:13px"><input type="checkbox" id="fpin" ${selPin ? "checked" : ""} style="width:auto"> 📌 Pin to top</label>
+  </div>`;
+  const grid = $(".fgrid", form);
+  if (grid) grid.appendChild(picker);
+  $$("[data-fcol]", picker).forEach(b => b.onclick = () => {
+    selColor = b.dataset.fcol;
+    $$("[data-fcol]", picker).forEach(x => x.classList.toggle("on", x === b));
+  });
+  const pinInp = $("#fpin", picker);
+  if (pinInp) pinInp.onchange = () => { selPin = pinInp.checked; };
+  const origSubmit = form.onsubmit;
+  form.onsubmit = e => {
+    const q = queue;
+    let savedId = id;
+    queue = op => {
+      queue = q;
+      if (op.sheet === "Quick Note" && op.row && op.row.ID) savedId = op.row.ID;
+      return q(op);
+    };
+    try { origSubmit.call(form, e); } finally { queue = q; }
+    if (savedId) {
+      setNoteMeta(savedId, { color: selColor, pinned: selPin });
+      if (!id) S.ui.justAddedNote = savedId;
+    }
+  };
 }
+function bindStickyActions(root = document) {
+  $$("[data-note]", root).forEach(b => b.onclick = e => {
+    if (e.target.closest("button,a")) return;
+    openNoteForm(rows("Quick Note").find(r => r.ID === b.dataset.note));
+  });
+  $$("[data-nedit]", root).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    openNoteForm(rows("Quick Note").find(r => r.ID === b.dataset.nedit));
+  });
+  $$("[data-npin]", root).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.npin, cur = noteMeta(id);
+    setNoteMeta(id, { pinned: !cur.pinned });
+    toast(!cur.pinned ? "Pinned to top 📌" : "Unpinned");
+    render.force = true; render();
+  });
+  $$("[data-ncol]", root).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.ncol, cur = noteMeta(id);
+    const next = STICKY_COLORS[(STICKY_COLORS.indexOf(cur.color) + 1) % STICKY_COLORS.length];
+    setNoteMeta(id, { color: next });
+    render.force = true; render();
+  });
+  $$("[data-nreopen]", root).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    upsert("Quick Note", { ID: b.dataset.nreopen, Status: "Pending" });
+    toast("Moved back to Pending");
+  });
+}
+window.UniSticky.bind = bindStickyActions;
 BIND.notes = () => {
   bindItemActions();
+  bindStickyActions();
   $$("[data-nf]").forEach(b => b.onclick = () => { S.ui.noteFilter = b.dataset.nf; render.force = true; render(); });
-  $$("[data-note]").forEach(b => b.onclick = e => { if (e.target.closest("button,a")) return; openNoteForm(rows("Quick Note").find(r => r.ID === b.dataset.note)); });
+  $$("[data-nqd]").forEach(b => b.onclick = () => { S.ui.noteQuickDate = b.dataset.nqd; render.force = true; render(); });
+  $$("[data-nqc]").forEach(b => b.onclick = () => { S.ui.noteQuickColor = b.dataset.nqc; render.force = true; render(); });
+  const nq = $("#nq");
+  if (nq) nq.oninput = e => { S.ui.noteQ = e.target.value; clearTimeout(BIND._nq); BIND._nq = setTimeout(() => { render.force = true; render(); const i = $("#nq"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); };
+  const nqa = $("#nqadd"), nqt = $("#nqtime");
+  if (nqa) nqa.oninput = e => { S.ui.noteDraft = e.target.value; };
+  if (nqt) nqt.onchange = e => { S.ui.noteQuickTime = e.target.value; };
+  const stickIt = () => {
+    const txt = (nqa && nqa.value || "").trim();
+    if (!txt) { if (nqa) nqa.focus(); return toast("Write a reminder first"); }
+    const dMode = S.ui.noteQuickDate || "today";
+    const date = dMode === "none" ? "" : dMode === "tmr" ? ymd(new Date(Date.now() + 864e5)) : todayStr();
+    const time = (nqt && nqt.value) || "";
+    const id = uid(), col = S.ui.noteQuickColor || "amber";
+    setNoteMeta(id, { color: col, pinned: false });
+    S.ui.justAddedNote = id;
+    S.ui.noteDraft = "";
+    S.ui.noteQuickTime = "";
+    if (S.ui.noteFilter === "done") S.ui.noteFilter = "pending";
+    upsert("Quick Note", { ID: id, Note: txt, Date: date, Time: time, Status: "Pending", made_time: hm(new Date()) });
+    toast("Sticky reminder added 📌");
+  };
+  if ($("#nqbtn")) $("#nqbtn").onclick = stickIt;
+  if (nqa) nqa.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); stickIt(); } };
+  if ($("#nqfull")) $("#nqfull").onclick = () => openNoteForm(nqa && nqa.value.trim() ? { Note: nqa.value.trim(), Date: (S.ui.noteQuickDate || "today") === "none" ? "" : (S.ui.noteQuickDate === "tmr" ? ymd(new Date(Date.now() + 864e5)) : todayStr()), Time: (nqt && nqt.value) || "", Status: "Pending" } : null);
   $("#fab").onclick = () => openNoteForm();
 };
 
@@ -821,16 +1062,18 @@ $("#minitimer").onclick = () => location.hash = "#focus";
 // sounds (generated — no downloads needed, works offline)
 let AC;
 const ac = () => (AC = AC || new (window.AudioContext || window.webkitAudioContext)());
-function chime(n = 3) {
+/* One soft two-note "ding" — plays ONCE. (n is ignored on purpose: old code asked for 2–3 repeats.) */
+let _lastDing = 0;
+function chime() {
+  const now = Date.now(); if (now - _lastDing < 1500) return; _lastDing = now;
   try {
-    const c = ac(); const t0 = c.currentTime;
-    for (let i = 0; i < n; i++) {
-      [880, 1318.5].forEach((f, j) => {
-        const o = c.createOscillator(), g = c.createGain(); o.type = "sine"; o.frequency.value = f;
-        const t = t0 + i * 0.55 + j * 0.12; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
-        o.connect(g).connect(c.destination); o.start(t); o.stop(t + 1.2);
-      });
-    }
+    const c = ac(); if (c.state === "suspended") c.resume();
+    const t0 = c.currentTime + 0.02, vol = 0.22;
+    [[784, 0], [1174.7, 0.16]].forEach(([f, d]) => {
+      const o = c.createOscillator(), g = c.createGain(); o.type = "sine"; o.frequency.value = f;
+      const t = t0 + d; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+      o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.95);
+    });
   } catch { }
 }
 const AMB = {
@@ -877,7 +1120,7 @@ async function notify(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) reg.showNotification(title, { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "unihelp-timer", renotify: true, vibrate: [200, 100, 200] });
+    if (reg) reg.showNotification(title, { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "unihelp-timer", renotify: false, silent: document.visibilityState === "visible", vibrate: [200, 100, 200] });
     else new Notification(title, { body, icon: "icons/icon-192.png" });
   } catch { }
 }
@@ -1111,26 +1354,117 @@ function openViewer(r) {
 }
 VIEWS.materials = () => {
   const u = S.ui, q = (u.matQ || "").toLowerCase(), mode = u.matView || "subject";
+  const closed = u.matClosed || (u.matClosed = {});
   const all = rows("Study_Materials").filter(r => r.Material_ID);
-  const list = all.filter(r => (!u.matSem || r.Semester === u.matSem) && (!u.matCat || (r.Category || "Other") === u.matCat) && (!u.matSub || r.Subject_Code === u.matSub)
+  const scoped = all.filter(r => (!u.matSem || r.Semester === u.matSem) && (!u.matSub || r.Subject_Code === u.matSub)
     && (!q || [r.Document_Title, r.Subject_Code, r["Subject Name"], r.Category, r.Lecturer_Name].join(" ").toLowerCase().includes(q)));
-  const cnt = {}; all.forEach(r => { const c = r.Category || "Other"; cnt[c] = (cnt[c] || 0) + 1; });
-  const chip = (v, l, n) => `<button class="chip ${(u.matCat || "") === v ? "on" : ""}" data-mc="${esc(v)}">${l}${n != null ? ` <span class="tiny">${n}</span>` : ""}</button>`;
-  const groups = {};
-  list.forEach(r => { const c = r.Category || "Other";
-    const g = mode === "category" ? `${CAT_EMOJI[c] || "📄"} ${c}` : mode === "list" ? "All files" : (r.Subject_Code ? `${r.Subject_Code} — ${subjName(r.Subject_Code)}` : "General"); (groups[g] = groups[g] || []).push(r); });
-  const item = r => { const c = r.Category || "Other";
-    return `<div class="item" data-mat="${esc(r.Material_ID)}" style="cursor:pointer"><div class="em">${CAT_EMOJI[c] || "📄"}</div><div class="bd"><div class="tt">${esc(r.Document_Title)}</div>
-    <div class="mt"><span class="pill acc">${esc(c)}</span> ${r.Subject_Code && mode !== "subject" ? `<span class="pill">${esc(r.Subject_Code)}</span> ` : ""}${esc(r.Lecturer_Name || "")} ${r.Upload_Date ? "· " + esc(fmtD(parseD(r.Upload_Date))) : ""}</div></div>
-    <div class="acts">${r.File ? `<button class="btn sm" data-view="${esc(r.Material_ID)}">👁 Open</button>` : ""}<button class="btn sm" data-matedit="${esc(r.Material_ID)}">✎</button></div></div>`; };
-  const vb = (v, l) => `<button class="chip ${mode === v ? "on" : ""}" data-mv="${v}">${l}</button>`;
-  return `<div class="dz page" id="dzpage"><div>📥 <b>Drag & drop a file here</b> to upload<br><span class="tiny">PDF · Word · PowerPoint · images · up to 12 MB — saved to your Google Drive automatically</span></div></div>
-  <div class="row wrap" style="margin-bottom:12px"><input type="search" id="mq" placeholder="🔍 Search materials…" value="${esc(u.matQ || "")}" style="flex:1;min-width:180px">
-    <select id="msub" style="width:auto"><option value="">All subjects</option>${subjOptions().map(([c, l]) => `<option value="${esc(c)}" ${u.matSub === c ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-    <select id="ms" style="width:auto"><option value="">All semesters</option>${semesters().map(s => `<option ${u.matSem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
-  <div class="chips">${chip("", "All", all.length)}${matCats().map(c => chip(c, `${CAT_EMOJI[c] || "📄"} ${esc(c)}`, cnt[c] || 0)).join("")}</div>
-  <div class="chips"><span class="tiny" style="align-self:center">Group by</span>${vb("subject", "Subject")}${vb("category", "Category")}${vb("list", "Flat list")}<span class="sp"></span><span class="tiny" style="align-self:center">${list.length} file${list.length === 1 ? "" : "s"}</span></div>
-  <div class="grid g2">${Object.entries(groups).sort().map(([g, l]) => `<div class="card"><h3>${esc(g)} <span class="sp"></span>${l.length}</h3>${l.sort((a, b) => String(b.Upload_Date).localeCompare(String(a.Upload_Date))).map(item).join("")}</div>`).join("") || `<div class="card empty">No materials yet — drop a file above 👆</div>`}</div>
+  const list = scoped.filter(r => !u.matCat || (r.Category || "Other") === u.matCat);
+  const cnt = {}; scoped.forEach(r => { const c = r.Category || "Other"; cnt[c] = (cnt[c] || 0) + 1; });
+  const chip = (v, l, n) => `<button type="button" class="chip ${(u.matCat || "") === v ? "on" : ""}" data-mc="${esc(v)}">${l}<i>${n}</i></button>`;
+  const extCls = ext => /^(PDF)$/.test(ext) ? "pdf" : /^(DOC|DOCX|ODT|RTF)$/.test(ext) ? "doc" : /^(PPT|PPTX)$/.test(ext) ? "ppt"
+    : /^(XLS|XLSX|CSV)$/.test(ext) ? "xls" : /^(JPG|JPEG|PNG|GIF|WEBP|HEIC)$/.test(ext) ? "img" : /^(ZIP|RAR|7Z)$/.test(ext) ? "zip"
+    : /^(JS|PY|JAVA|C|CPP|HTML|CSS|SQL|IPYNB|PKT)$/.test(ext) ? "code" : "link";
+  const byDateDesc = (a, b) => String(b.Upload_Date || "").localeCompare(String(a.Upload_Date || ""));
+  const matCard = r => {
+    const c = r.Category || "Other";
+    const em = String(r.Document_Title || "").match(/\.([a-z0-9]{1,6})$/i);
+    const ext = em ? em[1].toUpperCase() : "";
+    const id = driveId(r.File || ""), isDrive = !!id;
+    const cls = ext ? extCls(ext) : r.File ? "link" : "none";
+    const badge = ext || (isDrive ? "DRIVE" : r.File ? "LINK" : "FILE");
+    const dlUrl = isDrive ? `https://drive.google.com/uc?export=download&id=${esc(id)}` : "";
+    return `<article class="item mat-card" data-mat="${esc(r.Material_ID)}" tabindex="0">
+      <div class="mat-card-top">
+        <div class="mat-type mat-t-${cls}">
+          <span class="em">${CAT_EMOJI[c] || "📄"}</span>
+          <b>${esc(badge)}</b>
+        </div>
+        <div class="bd">
+          <div class="tt" title="${esc(r.Document_Title)}">${esc(r.Document_Title || "Untitled")}</div>
+          <div class="mt mat-tags">
+            <span class="pill acc">${esc(c)}</span>
+            ${r.Subject_Code && mode !== "subject" ? `<span class="pill" title="${esc(subjName(r.Subject_Code))}">${esc(r.Subject_Code)}</span>` : ""}
+          </div>
+        </div>
+      </div>
+      <div class="mat-card-meta">
+        ${r.Lecturer_Name ? `<span>👨‍🏫 ${esc(r.Lecturer_Name)}</span>` : ""}
+        ${r.Upload_Date ? `<span>📅 ${esc(fmtD(parseD(r.Upload_Date)))}</span>` : ""}
+        ${!u.matSem && r.Semester ? `<span>${esc(r.Semester)}</span>` : ""}
+      </div>
+      <div class="mat-card-foot">
+        <div class="acts">
+          ${r.File ? `<button type="button" class="btn sm pri" data-view="${esc(r.Material_ID)}">👁 Preview</button>` : `<button type="button" class="btn sm" data-matedit="${esc(r.Material_ID)}">＋ Attach</button>`}
+          ${dlUrl ? `<a class="btn sm" href="${dlUrl}" target="_blank" rel="noopener" title="Download">⬇</a>` : r.File ? `<a class="btn sm" href="${esc(r.File)}" target="_blank" rel="noopener" title="Open link">↗</a>` : ""}
+          <button type="button" class="btn sm" data-matedit="${esc(r.Material_ID)}" title="Edit">✎</button>
+        </div>
+      </div>
+    </article>`;
+  };
+  const groups = new Map();
+  if (mode !== "list") {
+    list.forEach(r => {
+      const c = r.Category || "Other";
+      const key = mode === "category" ? `cat:${c}` : (r.Subject_Code ? `sub:${r.Subject_Code}` : "sub:__gen");
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          ico: mode === "category" ? (CAT_EMOJI[c] || "📄") : "",
+          code: mode === "subject" ? (r.Subject_Code || "GEN") : "",
+          title: mode === "category" ? c : (r.Subject_Code ? subjName(r.Subject_Code) : "General"),
+          sub: mode === "subject" ? (r.Subject_Code || "") : "",
+          cat: mode === "category" ? c : "",
+          items: []
+        });
+      }
+      groups.get(key).items.push(r);
+    });
+  }
+  const sortedGroups = [...groups.values()].sort((a, b) => {
+    if (a.key === "sub:__gen") return 1;
+    if (b.key === "sub:__gen") return -1;
+    return (a.code || a.title).localeCompare(b.code || b.title);
+  });
+  const vb = (v, l) => `<button type="button" class="seg-btn ${mode === v ? "on" : ""}" data-mv="${v}">${l}</button>`;
+  const hasFilter = !!(u.matQ || u.matSub || u.matSem || u.matCat);
+  const body = !list.length
+    ? `<div class="card empty2"><div class="eic">📚</div><b>${all.length ? "No matching materials" : "No materials yet"}</b><span>${all.length ? "Try clearing your filters or search query." : "Drop files above or click Add to upload study materials."}</span></div>`
+    : mode === "list"
+      ? `<div class="mat-grid">${list.slice().sort(byDateDesc).map(matCard).join("")}</div>`
+      : `<div class="mat-sections">${sortedGroups.map(g => {
+          const isClosed = !!closed[g.key];
+          return `<section class="card mat-group ${isClosed ? "closed" : ""}">
+            <div class="mat-group-hd" data-mg="${esc(g.key)}">
+              <div class="mat-group-title">
+                ${g.code ? `<span class="mat-code">${esc(g.code)}</span>` : `<span class="mat-gh-ico">${g.ico}</span>`}
+                <h4>${esc(g.title)}</h4>
+                <span class="pill">${g.items.length}</span>
+              </div>
+              <div class="mat-group-acts">
+                <button type="button" class="btn sm" data-upgroup-sub="${esc(g.sub)}" data-upgroup-cat="${esc(g.cat)}" title="Upload here">＋ Add</button>
+                <span class="mat-chev" aria-hidden="true">${isClosed ? "▸" : "▾"}</span>
+              </div>
+            </div>
+            ${isClosed ? "" : `<div class="mat-grid">${g.items.slice().sort(byDateDesc).map(matCard).join("")}</div>`}
+          </section>`;
+        }).join("")}</div>`;
+  return `<div class="mat-upload-bar">
+    <div class="dz page" id="dzpage"><b>📥 Upload files</b> <span class="tiny">drop files here or click to upload</span></div>
+    <div class="mat-upload-btns"><button type="button" class="btn pri" id="matup">＋ Upload</button><button type="button" class="btn" id="matlink">🔗 Add link</button></div>
+  </div>
+  <div class="filter-bar mat-filters">
+    <input type="search" id="mq" placeholder="🔍 Search title, subject, lecturer…" value="${esc(u.matQ || "")}">
+    <select id="msub" aria-label="Filter by subject"><option value="">All subjects</option>${subjOptions().map(([c, l]) => `<option value="${esc(c)}" ${u.matSub === c ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+    <select id="ms" aria-label="Filter by semester"><option value="">All semesters</option>${semesters().map(s => `<option ${u.matSem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+  </div>
+  <div class="chips mat-cats">${chip("", "All", scoped.length)}${matCats().map(c => chip(c, `${CAT_EMOJI[c] || "📄"} ${esc(c)}`, cnt[c] || 0)).join("")}</div>
+  <div class="mat-viewbar">
+    <div class="seg2" role="group" aria-label="Group materials">${vb("subject", "By Subject")}${vb("category", "By Category")}${vb("list", "All cards")}</div>
+    <span class="sp"></span>
+    ${hasFilter ? `<button type="button" class="btn sm" id="mclr">✕ Clear filters</button>` : ""}
+    <span class="tiny">${list.length} file${list.length === 1 ? "" : "s"}${mode !== "list" && sortedGroups.length ? ` · ${sortedGroups.length} group${sortedGroups.length === 1 ? "" : "s"}` : ""}</span>
+  </div>
+  ${body}
   <button class="fab" id="fab" title="Add material">＋</button>`;
 };
 function openMatForm(row, dropFile) {
@@ -1172,13 +1506,25 @@ BIND.materials = () => {
   $("#mq").oninput = e => { S.ui.matQ = e.target.value; clearTimeout(BIND._m); BIND._m = setTimeout(() => { re(); const i = $("#mq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
   $("#ms").onchange = e => { S.ui.matSem = e.target.value; re(); };
   $("#msub").onchange = e => { S.ui.matSub = e.target.value; re(); };
+  if ($("#mclr")) $("#mclr").onclick = () => { S.ui.matQ = ""; S.ui.matSub = ""; S.ui.matSem = ""; S.ui.matCat = ""; re(); };
   $$("[data-mc]").forEach(b => b.onclick = () => { S.ui.matCat = b.dataset.mc; re(); });
   $$("[data-mv]").forEach(b => b.onclick = () => { S.ui.matView = b.dataset.mv; re(); });
+  $$("[data-mg]").forEach(hd => hd.onclick = e => {
+    if (e.target.closest("button,a")) return;
+    S.ui.matClosed = S.ui.matClosed || {};
+    S.ui.matClosed[hd.dataset.mg] = !S.ui.matClosed[hd.dataset.mg];
+    re();
+  });
+  $$("[data-upgroup-sub]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    openMatForm({ Subject_Code: b.dataset.upgroupSub || S.ui.matSub || "", "Subject Name": b.dataset.upgroupSub ? subjName(b.dataset.upgroupSub) : "", Category: b.dataset.upgroupCat || S.ui.matCat || "Note", Semester: S.ui.matSem || currentSem() });
+  });
   const byId = id => rows("Study_Materials").find(r => r.Material_ID === id);
   $$("[data-mat]").forEach(b => b.onclick = e => { if (e.target.closest("button,a")) return; const r = byId(b.dataset.mat); r.File ? openViewer(r) : openMatForm(r); });
-  $$("[data-view]").forEach(b => b.onclick = () => openViewer(byId(b.dataset.view)));
-  $$("[data-matedit]").forEach(b => b.onclick = () => openMatForm(byId(b.dataset.matedit)));
-  $("#fab").onclick = () => openMatForm();
+  $$("[data-view]").forEach(b => b.onclick = e => { e.stopPropagation(); openViewer(byId(b.dataset.view)); });
+  $$("[data-matedit]").forEach(b => b.onclick = e => { e.stopPropagation(); openMatForm(byId(b.dataset.matedit)); });
+  $("#fab").onclick = $("#matup").onclick = () => openMatForm();
+  $("#matlink").onclick = () => openMatForm();
   const dz = $("#dzpage");
   dz.onclick = () => openMatForm();
   dz.ondragover = e => { e.preventDefault(); dz.classList.add("over"); };
@@ -2459,7 +2805,7 @@ const PK = "uh_plus";
 const P = Object.assign({ sleep: [], dist: [], pq: [], cur: "", auto: false, set: {}, planL: [], breakL: [], mig: 0, ns: {}, ntf: {} }, load(PK, {}) || {});
 ["sleep", "dist", "pq", "planL", "breakL"].forEach(k => { if (!Array.isArray(P[k])) P[k] = []; });
 P.set = Object.assign({ sleepH: 8, freeH: 3, wake: "06:00" }, P.set || {});
-P.ns = Object.assign({ on: true, classes: true, deadlines: true, bedtime: true, daily: true, phase: true }, P.ns || {});
+P.ns = Object.assign({ on: true, classes: true, deadlines: true, notes: true, bedtime: true, daily: true, phase: true }, P.ns || {});
 Object.assign(ID_FIELD, { Sleep: "ID", Distraction: "ID", PomoQueue: "ID", PlusSettings: "ID", "Semester Plan": "ID", "Break Weeks": "ID" });
 const serverReady = () => !!(S.data.PlusSettings && S.data.PlusSettings.headers && S.data.PlusSettings.headers.length);   // true once the v5 Apps Script is deployed
 const ymdhms = t => { const d = new Date(t); return `${ymd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
@@ -3112,7 +3458,7 @@ function semcalView() {
 }
 
 // ═════════ 🔔 IN-APP NOTIFICATIONS (shown by your phone / PC like a normal app) ═════════
-const NTF = [["classes", "📘 Lectures (15 min before + starting)"], ["deadlines", "⏳ Deadlines & exams (1 day, 3 hours)"], ["daily", "☀️ Morning summary (busy-day warning)"], ["bedtime", "😴 Bedtime wind-down"], ["phase", "📆 Semester phase changes"]];
+const NTF = [["classes", "📘 Lectures (15 min before + starting)"], ["deadlines", "⏳ Deadlines & exams (1 day, 3 hours)"], ["notes", "🗒 Quick note reminders (30 min before & on time)"], ["daily", "☀️ Morning summary (busy-day warning)"], ["bedtime", "😴 Bedtime wind-down"], ["phase", "📆 Semester phase changes"]];
 function notifCard() {
   const perm = "Notification" in window ? Notification.permission : "unsupported";
   return `<div class="card"><h3>🔔 Notifications</h3><div class="tiny" style="margin-bottom:8px">${perm === "granted" ? "✅ Allowed on this device" : perm === "denied" ? "⛔ Blocked — allow notifications for this site in your browser settings" : perm === "unsupported" ? "Not supported in this browser" : "Allow notifications to get reminders"}.
@@ -3122,7 +3468,9 @@ function notifCard() {
 }
 async function pushNote(title, body, o = {}) {
   if (!("Notification" in window) || Notification.permission !== "granted") return false;
-  const opt = { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: o.tag || "unihelp", renotify: false, vibrate: [120, 60, 120], data: { route: o.route || "home" }, timestamp: Date.now() };
+  const appOpen = document.visibilityState === "visible";
+  if (appOpen) chime();   // app is open: one ding from the app, system sound muted so it never rings twice
+  const opt = { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: o.tag || "unihelp", renotify: false, silent: appOpen, vibrate: [120, 60, 120], data: { route: o.route || "home" }, timestamp: Date.now() };
   try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.showNotification(title, opt); else new Notification(title, opt); return true; } catch { return false; }
 }
 function once(key) { const n = Date.now(); Object.keys(P.ntf).forEach(k => { if (n - P.ntf[k] > 3 * 864e5) delete P.ntf[k]; }); if (P.ntf[key]) return false; P.ntf[key] = n; save(PK, P); return true; }
@@ -3140,6 +3488,13 @@ function notifTick() {
     const h = (t - now) / 36e5, nm = r.Name || r.Type, sub = r.Subject ? subjName(r.Subject) : "";
     if (h <= 24 && h > 4 && once("d24_" + r.ID)) pushNote(`${exam ? "📝" : "⏳"} ${nm} — due tomorrow`, `${fmtD(new Date(t))} ${fmtT(hm(new Date(t)))}${sub ? "\n📚 " + sub : ""}`, { tag: "d" + r.ID, route: "tasks" });
     else if (h <= 3 && h > 0 && once("d3_" + r.ID)) pushNote(`🔥 ${nm} — in ${h < 1 ? Math.round(h * 60) + " min" : Math.round(h) + " h"}`, sub || "Time to focus", { tag: "d" + r.ID, route: "focus" });
+  });
+  if (P.ns.notes) rows("Quick Note").forEach(r => {
+    if (!r.ID || isDone(r.Status) || !r.Date || !r.Time) return;
+    const d = parseD(r.Date); if (!d) return;
+    const dt = withTime(d, r.Time), m = (dt.getTime() - now) / 60000;
+    if (m <= 30 && m > 2 && once("n30_" + r.ID)) pushNote(`🗒 Reminder in ${Math.round(m)} min`, r.Note + (r.other ? "\n" + r.other : ""), { tag: "n" + r.ID, route: "notes" });
+    else if (m <= 2 && m > -5 && once("n0_" + r.ID)) pushNote(`🔔 ${r.Note}`, r.other || "Quick reminder", { tag: "n" + r.ID, route: "notes" });
   });
   if (P.ns.daily && hr >= 7 && hr < 11 && once("daily_" + day)) { const inf = dayInfo(d0), pl = semPlan(), ph = pl && phaseOn(pl);
     if (inf.items) pushNote(`${inf.level ? (inf.level === 2 ? "🔥 Overloaded day" : "⚠️ Busy day") : "☀️ Good morning"} — ${plural(inf.items, "item")}`, inf.detail + (inf.clash.length ? `\n⛔ ${plural(inf.clash.length, "clash")}` : "") + (ph && ph.week ? `\n📆 Week ${ph.week}/${pl.weeks}` : ""), { tag: "daily", route: "home" }); }
@@ -3314,12 +3669,15 @@ document.addEventListener("click", e => {
 }, true);
 
 // ───────── bulk upload on the Materials page ─────────
-function openBulk(files) {
+function openBulk(files, defs = {}) {
+  const defSub = defs.subject != null ? defs.subject : (S.ui.matSub || "");
+  const defCat = defs.category || S.ui.matCat || "Note";
+  const defSem = defs.semester || S.ui.matSem || currentSem();
   const sh = $("#sheet"); sh.classList.remove("wide");
   sh.innerHTML = `<div class="row" style="margin-bottom:10px"><h2 style="margin:0;flex:1">Upload study materials</h2><button class="btn sm" id="bkclose">✕</button></div>
-    <div class="fgrid"><label class="f full"><span>Subject (applies to all files)</span><select id="bksub"><option value="">General</option>${subjOptions().map(([c, l]) => `<option value="${esc(c)}" ${S.ui.matSub === c ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
-    <label class="f"><span>Category</span><select id="bkcat">${matCats().map(c => `<option ${(S.ui.matCat || "Note") === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
-    <label class="f"><span>Semester</span><select id="bksem">${semesters().map(s => `<option ${s === currentSem() ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label></div>
+    <div class="fgrid"><label class="f full"><span>Subject (applies to all files)</span><select id="bksub"><option value="">General</option>${subjOptions().map(([c, l]) => `<option value="${esc(c)}" ${defSub === c ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+    <label class="f"><span>Category</span><select id="bkcat">${matCats().map(c => `<option ${defCat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+    <label class="f"><span>Semester</span><select id="bksem">${semesters().map(s => `<option ${s === defSem ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label></div>
     <div id="bkup"></div><div class="row" style="margin-top:12px"><button class="btn sm" id="bklink">Add a link instead</button><span class="sp"></span><button class="btn pri" id="bkdone">Done</button></div>`;
   $("#modal").classList.add("on");
   const up = uploader($("#bkup"), () => ({ subject: ($("#bksub") || {}).value, category: ($("#bkcat") || {}).value, semester: ($("#bksem") || {}).value }));
@@ -3336,7 +3694,7 @@ const _vm = VIEWS.materials, _bm = BIND.materials;
 VIEWS.materials = () => {
   const n = oldImages().length;
   return (n ? `<div class="notice row wrap"><span class="sp">${n} older task image${n === 1 ? " is" : "s are"} not listed here yet.</span><button class="btn sm pri" id="impimg">Add to Materials</button></div>` : "") +
-    _vm().replace(/<div class="dz page" id="dzpage">[\s\S]*?<\/div><\/div>/, `<div class="dz page" id="dzpage"><b>📥 Upload files</b> <span class="tiny">drop several at once, or tap — any format, up to ${MAX_MB} MB each</span></div>`);
+    _vm().replace(/<div class="dz page" id="dzpage">[\s\S]*?<\/div>/, `<div class="dz page" id="dzpage"><b>📥 Upload files</b> <span class="tiny">drop several at once, or tap — any format, up to ${MAX_MB} MB each</span></div>`);
 };
 BIND.materials = () => {
   _bm();
@@ -3344,7 +3702,11 @@ BIND.materials = () => {
   dz.onclick = () => openBulk();
   dz.ondrop = e => { e.preventDefault(); e.stopPropagation(); dz.classList.remove("over"); openBulk([...e.dataTransfer.files]); };
   v.ondrop = e => { e.preventDefault(); if (e.dataTransfer.files.length) openBulk([...e.dataTransfer.files]); };
-  $("#fab").onclick = () => openBulk();
+  $("#fab").onclick = $("#matup").onclick = () => openBulk();
+  $$("[data-upgroup-sub]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    openBulk(null, { subject: b.dataset.upgroupSub || "", category: b.dataset.upgroupCat || "" });
+  });
   const imp = $("#impimg");
   if (imp) imp.onclick = () => { const l = oldImages(); l.forEach(t => saveMaterial({ name: (t.Name || t.Type || "Task") + " (image).jpg" }, t.Image, { taskId: t.ID, subject: t.Subject, semester: t.Semester, category: catFor(t.Type) })); toast(`Added ${l.length} image(s)`); redraw(); };
 };
