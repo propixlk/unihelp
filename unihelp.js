@@ -1062,19 +1062,25 @@ $("#minitimer").onclick = () => location.hash = "#focus";
 // sounds (generated — no downloads needed, works offline)
 let AC;
 const ac = () => (AC = AC || new (window.AudioContext || window.webkitAudioContext)());
-/* One soft two-note "ding" — plays ONCE. (n is ignored on purpose: old code asked for 2–3 repeats.) */
+/* Notification sound: one clear "bell" (3 harmonics, ~1.4 s) — plays ONCE. */
 let _lastDing = 0;
+const audioReady = () => { try { return ac().state === "running"; } catch { return false; } };
+["pointerdown", "keydown", "touchstart"].forEach(ev => window.addEventListener(ev, () => { try { const c = ac(); if (c.state !== "running") c.resume(); } catch { } }, { passive: true }));   // browsers only allow sound after a tap/click
 function chime() {
-  const now = Date.now(); if (now - _lastDing < 1500) return; _lastDing = now;
+  // system notifications allowed -> the device's normal notification sound rings once; no extra app sound
+  if ("Notification" in window && Notification.permission === "granted") return false;
+  const now = Date.now(); if (now - _lastDing < 1500) return false; 
   try {
-    const c = ac(); if (c.state === "suspended") c.resume();
-    const t0 = c.currentTime + 0.02, vol = 0.22;
-    [[784, 0], [1174.7, 0.16]].forEach(([f, d]) => {
+    const c = ac(); if (c.state !== "running") { c.resume(); if (c.state !== "running") return false; }
+    _lastDing = now;
+    const t = c.currentTime + 0.03, master = c.createGain(); master.gain.value = 0.55; master.connect(c.destination);
+    [[659.25, 1, 1.4], [1318.5, .45, 1.0], [1977.8, .22, .7]].forEach(([f, v, d]) => {
       const o = c.createOscillator(), g = c.createGain(); o.type = "sine"; o.frequency.value = f;
-      const t = t0 + d; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
-      o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.95);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .5, t + .008); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+      o.connect(g).connect(master); o.start(t); o.stop(t + d + .05);
     });
-  } catch { }
+    return true;
+  } catch { return false; }
 }
 const AMB = {
   node: null, gain: null, extra: [],
@@ -1120,7 +1126,7 @@ async function notify(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) reg.showNotification(title, { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "unihelp-timer", renotify: false, silent: document.visibilityState === "visible", vibrate: [200, 100, 200] });
+    if (reg) reg.showNotification(title, { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "unihelp-timer", renotify: false, silent: false, vibrate: [200, 100, 200] });
     else new Notification(title, { body, icon: "icons/icon-192.png" });
   } catch { }
 }
@@ -3469,8 +3475,8 @@ function notifCard() {
 async function pushNote(title, body, o = {}) {
   if (!("Notification" in window) || Notification.permission !== "granted") return false;
   const appOpen = document.visibilityState === "visible";
-  if (appOpen) chime();   // app is open: one ding from the app, system sound muted so it never rings twice
-  const opt = { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: o.tag || "unihelp", renotify: false, silent: appOpen, vibrate: [120, 60, 120], data: { route: o.route || "home" }, timestamp: Date.now() };
+  const played = appOpen && chime();   // app open + sound unlocked: one ding from the app, system sound muted so it never rings twice
+  const opt = { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: o.tag || "unihelp", renotify: false, silent: false, vibrate: [120, 60, 120], data: { route: o.route || "home" }, timestamp: Date.now() };
   try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.showNotification(title, opt); else new Notification(title, opt); return true; } catch { return false; }
 }
 function once(key) { const n = Date.now(); Object.keys(P.ntf).forEach(k => { if (n - P.ntf[k] > 3 * 864e5) delete P.ntf[k]; }); if (P.ntf[key]) return false; P.ntf[key] = n; save(PK, P); return true; }
