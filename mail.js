@@ -33,7 +33,8 @@ if (_more) VIEWS.more = () => {
 async function api(params) {
   const st = S.settings; if (!st.apiUrl || !st.apiKey) throw new Error("Connect your Google Sheet in Settings first");
   const u = new URL(st.apiUrl); Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v)); u.searchParams.set("key", st.apiKey);
-  let j; try { j = await (await fetch(u.toString(), { redirect: "follow" })).json(); } catch (e) { throw new Error(navigator.onLine ? "Mail server did not answer (check the Apps Script deployment)" : "You're offline"); }
+  let r, txt; try { r = await fetch(u.toString(), { redirect: "follow" }); txt = await r.text(); } catch (e) { throw new Error(navigator.onLine ? "Mail server did not answer (check the Apps Script deployment)" : "You're offline"); }
+  let j; try { j = JSON.parse(txt); } catch (e) { throw new Error("Mail server sent an unreadable reply" + (r && r.status ? " (HTTP " + r.status + ")" : "") + " — " + String(txt).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140)); }
   if (!j.ok) throw new Error(j.error || "Server error"); return j;
 }
 
@@ -211,7 +212,8 @@ async function blobOf(idx) {
   const f = M.msgs[M.open], a = f.atts[idx], key = M.open + "|" + a.part; if (M.blobs[key]) return M.blobs[key];
   const j = await api({ action: "mailatt", id: M.open, att: a.part });
   if (j.tooBig) throw new Error(`“${a.name}” is ${sz(j.size)} — too large to download here. Open the original in Gmail.`);
-  const bin = atob(j.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  let b64 = String(j.data || "").replace(/-/g, "+").replace(/_/g, "/").replace(/[^A-Za-z0-9+\/]/g, ""); while (b64.length % 4) b64 += "=";
+  const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   const blob = new Blob([u], { type: a.mime || "application/octet-stream" }); return (M.blobs[key] = { blob, url: URL.createObjectURL(blob) });
 }
 function saveAs(url, name) { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
