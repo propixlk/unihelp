@@ -7,7 +7,8 @@
 const KM = "uh_mail", KP = "uh_mail_pend";
 const cached = load(KM, {}), pend = load(KP, {});
 const M = { list: cached.mails || [], at: cached.at || null, personal: cached.personal || "", loading: false, err: "", warn: "", weak: false,
-  open: null, msgs: {}, q: "", f: "all", images: false, blobs: {}, newUntil: 0 };
+  open: null, msgs: {}, q: "", f: "all", images: false, blobs: {}, newUntil: 0, shown: 10 };
+const PAGE = 10;
 const persist = () => save(KM, { mails: M.list.slice(0, 200), at: M.at, personal: M.personal });
 const unread = () => M.list.filter(m => !m.read).length;
 const byId = id => M.list.find(m => m.id === id);
@@ -62,10 +63,14 @@ function visible() {
 }
 
 // ───────── state changes (read / star) ─────────
-function applyPend(list) { list.forEach(m => { const p = pend[m.id]; if (p) { if ("read" in p) m.read = p.read; if ("star" in p) m.star = p.star; } }); }
+function applyPend(list) {
+  for (let i = list.length - 1; i >= 0; i--) if (pend[list[i].id] && pend[list[i].id].del) list.splice(i, 1);
+  list.forEach(m => { const p = pend[m.id]; if (p) { if ("read" in p) m.read = p.read; if ("star" in p) m.star = p.star; } }); }
 async function flush() {
   for (const id of Object.keys(pend)) {
-    const p = pend[id], q = { action: "mailmark", id }; if ("read" in p) q.read = p.read ? 1 : 0; if ("star" in p) q.star = p.star ? 1 : 0;
+    const p = pend[id];
+    if (p.del) { try { await api({ action: "maildelete", id }); delete pend[id]; save(KP, pend); } catch (e) { if (/not found/i.test(e.message)) { delete pend[id]; save(KP, pend); } else break; } continue; }
+    const q = { action: "mailmark", id }; if ("read" in p) q.read = p.read ? 1 : 0; if ("star" in p) q.star = p.star ? 1 : 0;
     try { await api(q); delete pend[id]; save(KP, pend); } catch (e) { break; }
   }
 }
@@ -76,6 +81,17 @@ function mark(id, patch) {
 async function markAllRead() {
   if (!unread()) return; M.list.forEach(m => { m.read = true; }); persist(); mailChrome(); paintList();
   try { await api({ action: "mailmark", id: "all", read: 1 }); toast("All marked as read ✓"); } catch (e) { toast("Saved here — will sync later (" + e.message + ")"); }
+}
+
+// Delete = remove from UniHelp only (the real Gmail inbox is never touched)
+function deleteMail(id) {
+  const m = byId(id); if (!m) return;
+  if (!confirm("Delete this mail from UniHelp?\n\nIt is only removed from this system — your real Gmail inbox is not touched.")) return;
+  M.list = M.list.filter(x => x.id !== id); delete M.msgs[id];
+  pend[id] = { del: 1 }; save(KP, pend); persist();
+  if (M.open === id) closeMail();
+  mailChrome(); paintList(); paintStatus(); toast("Mail deleted from UniHelp 🗑");
+  flush();
 }
 
 // ───────── loading ─────────
@@ -103,12 +119,14 @@ const chipsHTML = () => {
 function listHTML() {
   const l = visible();
   if (!l.length) return `<div class="empty2 mxempty"><div class="eic">✉️</div><b>${M.list.length ? "No mail matches" : M.loading ? "Loading mail…" : "No mail yet"}</b><span>${M.list.length ? "Try another filter or search." : M.err ? "" : "Mail forwarded from " + esc(M.personal || "your personal Gmail") + " will appear here."}</span></div>`;
-  return l.map(m => `<div class="mi ${m.read ? "" : "un"} ${M.open === m.id ? "on" : ""}" role="button" tabindex="0" data-mid="${esc(m.id)}">
+  const oi = M.open ? l.findIndex(m => m.id === M.open) : -1, lim = Math.max(M.shown, oi + 1), part = l.slice(0, lim), rest = l.length - part.length;
+  return part.map(m => `<div class="mi ${m.read ? "" : "un"} ${M.open === m.id ? "on" : ""}" role="button" tabindex="0" data-mid="${esc(m.id)}">
     <span class="mi-av" style="--h:${hue(m.from || m.name)}">${esc(initial(m))}</span>
     <span class="mi-b"><span class="mi-top"><b class="mi-from">${esc(m.name || m.from)}</b><time>${esc(when(m.date))}</time></span>
       <span class="mi-sub">${esc(m.subject || "(no subject)")}${m.att ? ` <i class="mi-clip">📎${m.att > 1 ? m.att : ""}</i>` : ""}${m.origin === "University" ? ' <i class="mi-uni">🎓</i>' : ""}</span>
       <span class="mi-sn">${esc(m.snippet)}</span></span>
-    <span class="mi-star ${m.star ? "on" : ""}" data-star="${esc(m.id)}" role="button" aria-label="Star" title="Star">★</span></div>`).join("");
+    <span class="mi-star ${m.star ? "on" : ""}" data-star="${esc(m.id)}" role="button" aria-label="Star" title="Star">★</span></div>`).join("")
+    + (rest > 0 ? `<div class="mx-more"><button type="button" class="btn" id="mmore">See more · ${rest} more mail${rest === 1 ? "" : "s"}</button></div>` : "");
 }
 const statusText = () => M.loading ? "Checking for mail…" : M.err ? "⚠️ " + M.err : M.at ? `${M.list.length} mail${M.list.length === 1 ? "" : "s"} · updated ${agoShort(M.at)}` : "";
 function notesHTML() {
@@ -136,7 +154,7 @@ BIND.mail = () => {
 
 function readerHead(m, f) {
   return `<div class="rd-h"><button class="btn sm" id="mback" aria-label="Back">‹ Back</button><span class="sp"></span>
-    <button class="btn sm ${m.star ? "on" : ""}" data-rstar title="Star">★</button><button class="btn sm" data-runread title="Mark as unread">◉ Unread</button>
+    <button class="btn sm ${m.star ? "on" : ""}" data-rstar title="Star">★</button><button class="btn sm" data-runread title="Mark as unread">◉ Unread</button><button class="btn sm" data-rdel title="Delete from UniHelp">🗑 Delete</button>
     ${f && f.from ? `<a class="btn sm" href="mailto:${esc(f.replyTo || f.from)}?subject=${encodeURIComponent(/^re:/i.test(f.subject) ? f.subject : "Re: " + f.subject)}">↩ Reply</a>` : ""}</div>`;
 }
 function readerHTML() {
@@ -147,11 +165,12 @@ function readerHTML() {
   else if (f.err) body = `<div class="mx-note bad">⚠️ ${esc(f.err)}</div><button class="btn sm" id="mretry">Try again</button>`;
   else {
     const remote = f.html && !M.images && /<img[^>]+src\s*=\s*["']?https?:/i.test(f.html);
-    const atts = f.atts.map((a, i) => a.embedded ? "" : `<div class="att"><span class="att-i">${fico(a.name, a.mime)}</span><div class="att-b"><b>${esc(a.name)}</b><small>${sz(a.size)} · ${esc(a.mime)}</small></div>
+    const alist = Array.isArray(f.atts) ? f.atts : [], atts = alist.map((a, i) => a.embedded ? "" : `<div class="att"><span class="att-i">${fico(a.name, a.mime)}</span><div class="att-b"><b>${esc(a.name)}</b><small>${sz(a.size)} · ${esc(a.mime)}</small></div>
       ${canView(a) ? `<button class="btn sm" data-apv="${i}">View</button>` : ""}<button class="btn sm pri" data-adl="${i}">⬇ Download</button></div>`).join("");
-    body = `${remote ? `<div class="mx-note">🖼 Remote images are blocked for privacy. <button class="btn sm" id="mimg">Load images</button></div>` : ""}
+    const attBox = atts ? `<div class="atts top"><h4>📎 Attachments (${alist.filter(a => !a.embedded).length})</h4>${atts}</div>` : "";
+    body = `${attBox}${remote ? `<div class="mx-note">🖼 Remote images are blocked for privacy. <button class="btn sm" id="mimg">Load images</button></div>` : ""}
       ${f.html ? `<iframe class="mframe" id="mframe" title="Mail" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>` : `<div class="mtext">${linkify(f.text)}</div>`}
-      ${atts ? `<div class="atts"><h4>📎 Attachments (${f.atts.filter(a => !a.embedded).length})</h4>${atts}</div>` : ""}`;
+      `;
   }
   return `<div id="rdhead">${readerHead(m, f)}</div>
     <h2 class="rd-sub">${esc(who.subject || m.subject || "(no subject)")}</h2>
@@ -215,7 +234,8 @@ document.addEventListener("click", e => {
   if (route() !== "mail" || e.target.closest("#modal")) return; const t = e.target; let el;
   if ((el = t.closest("[data-star]"))) { e.stopPropagation(); const m = byId(el.dataset.star); if (m) mark(m.id, { star: !m.star }); return; }
   if ((el = t.closest("[data-mid]"))) return void openMail(el.dataset.mid);
-  if ((el = t.closest("[data-mf]"))) { M.f = el.dataset.mf; paintList(); return void ($("#mchips").innerHTML = chipsHTML()); }
+  if (t.closest("#mmore")) { M.shown += PAGE; return void paintList(); }
+  if ((el = t.closest("[data-mf]"))) { M.f = el.dataset.mf; M.shown = PAGE; paintList(); return void ($("#mchips").innerHTML = chipsHTML()); }
   if (t.closest("#mrefresh")) return void refresh(true, true);
   if (t.closest("#mallread")) return void markAllRead();
   if (t.closest("#mback")) return void closeMail();
@@ -223,11 +243,12 @@ document.addEventListener("click", e => {
   if (t.closest("#mimg")) { M.images = true; return void paintReader(); }
   if (t.closest("[data-rstar]")) { const m = byId(M.open); return void (m && mark(m.id, { star: !m.star })); }
   if (t.closest("[data-runread]")) { mark(M.open, { read: false }); return void closeMail(); }
+  if (t.closest("[data-rdel]")) return void deleteMail(M.open);
   if ((el = t.closest("[data-apv]"))) return void previewAtt(+el.dataset.apv);
   if ((el = t.closest("[data-adl]"))) return void downloadAtt(+el.dataset.adl);
 });
 document.addEventListener("keydown", e => { if (route() === "mail" && e.key === "Enter" && e.target.matches && e.target.matches(".mi")) openMail(e.target.dataset.mid); });
-document.addEventListener("input", e => { if (e.target && e.target.id === "mq") { M.q = e.target.value; paintList(); } });
+document.addEventListener("input", e => { if (e.target && e.target.id === "mq") { M.q = e.target.value; M.shown = PAGE; paintList(); } });
 
 // ───────── Home: animated mail icon only (no card) + nav badge ─────────
 const ENV = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -236,7 +257,7 @@ const ENV = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 function mailChrome() {
   const n = unread(), top = $(".top"); if (!top) return;
   let b = $("#mailico");
-  if (!b) { b = document.createElement("a"); b.id = "mailico"; b.href = "#mail"; top.insertBefore(b, $("#minitimer") || $("#syncbtn")); }
+  if (!b) { b = document.createElement("a"); b.id = "mailico"; b.className = "mailico"; b.href = "#mail"; top.insertBefore(b, $("#minitimer") || $("#syncbtn")); }
   const on = route() === "home" && n > 0;
   b.classList.toggle("on", on); b.classList.toggle("new", on && Date.now() < M.newUntil);
   if (b.dataset.n !== String(n)) { b.dataset.n = String(n); b.innerHTML = n ? `${ENV}<i>${n > 99 ? "99+" : n}</i>` : ""; }

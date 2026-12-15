@@ -48,6 +48,9 @@
 .pv-frame{width:100%;height:75vh;border:0;border-radius:10px;background:#fff}
 .pv-text{max-height:75vh;overflow:auto;background:var(--bg);padding:14px;border-radius:10px;white-space:pre-wrap;font-size:13px}
 
+.atts.top{margin:0 0 16px;border-top:0;padding-top:0;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.mx-more{padding:12px 14px;text-align:center;border-bottom:1px solid var(--line)}.mx-more .btn{width:100%}
+
 /* ── Home: animated mail icon (no card) ── */
 .mailico{position:relative;display:none;width:42px;height:42px;align-items:center;justify-content:center;border-radius:50%;color:var(--acc);text-decoration:none;
   background:var(--card);border:1px solid var(--line);cursor:pointer;animation:mxbob 3s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
