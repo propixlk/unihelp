@@ -52,6 +52,8 @@ function fico(name, mime) {
   const t = (mime || "") + " " + String(name).toLowerCase();
   return /pdf/.test(t) ? "📕" : /image\//.test(t) ? "🖼" : /word|\.docx?\b/.test(t) ? "📝" : /sheet|excel|\.xlsx?\b|\.csv/.test(t) ? "📊" : /presentation|powerpoint|\.pptx?\b/.test(t) ? "📽" : /zip|rar|7z|compressed/.test(t) ? "🗜" : /audio\//.test(t) ? "🎧" : /video\//.test(t) ? "🎞" : /text\//.test(t) ? "📄" : "📎";
 }
+const EXT_MIME = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", txt: "text/plain", csv: "text/csv", json: "application/json" };
+function fixMime(m) { if (m && Array.isArray(m.atts)) m.atts.forEach(a => { if (!a.mime || /octet-stream|^application\/x-/.test(a.mime)) { const e = String(a.name).split(".").pop().toLowerCase(); if (EXT_MIME[e]) a.mime = EXT_MIME[e]; } }); return m; }
 const canView = a => /^image\/(png|jpe?g|gif|webp|bmp|svg\+xml)/.test(a.mime) || a.mime === "application/pdf" || /^text\/|json|csv|xml/.test(a.mime);
 const linkify = t => esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)"'])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
 
@@ -201,7 +203,7 @@ function hydrate() {
 async function openMail(id) {
   const m = byId(id); if (!m) return; M.open = id; M.images = false; if (!m.read) mark(id, { read: true });
   const w = $(".mailx"); if (w) w.classList.add("reading"); paintList();
-  if (!M.msgs[id] || M.msgs[id].err) { M.msgs[id] = { loading: true }; paintReader(); try { M.msgs[id] = (await api({ action: "mailget", id })).mail; } catch (e) { M.msgs[id] = { err: e.message }; } }
+  if (!M.msgs[id] || M.msgs[id].err) { M.msgs[id] = { loading: true }; paintReader(); try { M.msgs[id] = fixMime((await api({ action: "mailget", id })).mail); } catch (e) { M.msgs[id] = { err: e.message }; } }
   if (M.open === id) paintReader();
   if (window.scrollTo && matchMedia("(max-width:900px)").matches) window.scrollTo(0, 0);
 }
@@ -216,19 +218,37 @@ async function blobOf(idx) {
   const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   const blob = new Blob([u], { type: a.mime || "application/octet-stream" }); return (M.blobs[key] = { blob, url: URL.createObjectURL(blob) });
 }
-function saveAs(url, name) { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
-async function downloadAtt(i) { const a = M.msgs[M.open].atts[i]; toast("Downloading " + a.name + "…"); try { const b = await blobOf(i); saveAs(b.url, a.name); } catch (e) { toast(e.message); } }
-async function previewAtt(i) {
-  const a = M.msgs[M.open].atts[i]; toast("Opening " + a.name + "…");
-  try {
-    const b = await blobOf(i); let body;
-    if (/^image\//.test(a.mime)) body = `<img class="pv-img" src="${b.url}" alt="${esc(a.name)}">`;
-    else if (a.mime === "application/pdf") body = `<iframe class="pv-frame" src="${b.url}" title="${esc(a.name)}"></iframe><div class="tiny" style="margin-top:8px">PDF not showing? Use Download.</div>`;
-    else body = `<pre class="pv-text">${esc((await b.blob.text()).slice(0, 200000))}</pre>`;
-    const sh = $("#sheet"); sh.classList.add("wide", "mailv");
-    sh.innerHTML = `<div class="pv-h"><b>${fico(a.name, a.mime)} ${esc(a.name)}</b><span class="sp"></span><button class="btn sm pri" id="pvdl">⬇ Download</button><button class="btn sm" id="pvx">✕</button></div>${body}`;
-    $("#modal").classList.add("on"); $("#pvx").onclick = closeModal; $("#pvdl").onclick = () => saveAs(b.url, a.name);
-  } catch (e) { toast(e.message); }
+function saveAs(url, name) { const a = document.createElement("a"); a.href = url; a.download = name; a.rel = "noopener"; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500); }
+const MOBILE = (() => { try { return matchMedia("(pointer:coarse)").matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); } catch (e) { return false; } })();
+const canShareFile = (blob, name) => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch (e) { return false; } };
+// Phones only allow opening / saving files from a direct tap — so after the file is fetched we show a sheet with real links to tap.
+async function attSheet(a, b, preview) {
+  let body = "";
+  if (preview && /^image\//.test(a.mime)) body = `<img class="pv-img" src="${b.url}" alt="${esc(a.name)}">`;
+  else if (preview && a.mime === "application/pdf") body = MOBILE ? `<div class="mx-note">📕 PDFs can't be previewed inside the app on phones — tap <b>Open</b> to read it, or <b>Download</b> to save it.</div>` : `<iframe class="pv-frame" src="${b.url}" title="${esc(a.name)}"></iframe><div class="tiny" style="margin-top:8px">PDF not showing? Use Open or Download.</div>`;
+  else if (preview && /^text\/|json|csv|xml/.test(a.mime)) body = `<pre class="pv-text">${esc((await b.blob.text()).slice(0, 200000))}</pre>`;
+  else body = `<div class="mxempty"><div class="eic">${fico(a.name, a.mime)}</div><b>${esc(a.name)}</b><span>${sz(b.blob.size || a.size)} · ready</span></div>`;
+  const share = canShareFile(b.blob, a.name);
+  const sh = $("#sheet"); sh.classList.add("wide", "mailv");
+  sh.innerHTML = `<div class="pv-h"><b>${fico(a.name, a.mime)} ${esc(a.name)}</b><span class="sp"></span><button class="btn sm" id="pvx" aria-label="Close">✕</button></div>
+    <div class="pv-h"><a class="btn sm" href="${b.url}" target="_blank" rel="noopener">↗ Open</a><a class="btn sm pri" href="${b.url}" download="${esc(a.name)}">⬇ Download</a>${share ? `<button class="btn sm" id="pvsh">📤 Share / Save</button>` : ""}</div>${body}
+    ${MOBILE ? `<div class="tiny" style="margin-top:10px">Tip: if Download does nothing on your phone, use <b>Share / Save → Save to Files</b>, or <b>Open</b> and save from there.</div>` : ""}`;
+  $("#modal").classList.add("on"); $("#pvx").onclick = closeModal;
+  const s = $("#pvsh"); if (s) s.onclick = () => { try { navigator.share({ files: [new File([b.blob], a.name, { type: b.blob.type })], title: a.name }).catch(() => { }); } catch (e) { toast("Sharing isn't available here"); } };
+}
+async function attAction(i, btnSel, fn) {
+  const btn = document.querySelector(btnSel), label = btn && btn.textContent; if (btn) { if (btn.dataset.busy) return; btn.dataset.busy = "1"; btn.textContent = "Loading…"; }
+  try { await fn(); } catch (e) { toast(e.message || "Could not open the file"); } finally { if (btn) { delete btn.dataset.busy; btn.textContent = label; } }
+}
+function downloadAtt(i) {
+  return attAction(i, `[data-adl="${i}"]`, async () => {
+    const a = M.msgs[M.open].atts[i], b = await blobOf(i);
+    if (MOBILE) return attSheet(a, b, false);          // phone: needs a fresh tap on a real link
+    saveAs(b.url, a.name); toast("Downloaded " + a.name + " ✓");
+  });
+}
+function previewAtt(i) {
+  return attAction(i, `[data-apv="${i}"]`, async () => { const a = M.msgs[M.open].atts[i]; await attSheet(a, await blobOf(i), true); });
 }
 
 // ───────── events (delegated, installed once) ─────────

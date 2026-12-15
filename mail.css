@@ -80,3 +80,7 @@
   #mlist{overflow:visible}
   .rd-sub{font-size:18px}
 }
+
+.pv-h .btn{text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.sheet.mailv .mxempty{padding:22px 10px}
+@media (max-width:900px){.pv-frame{height:60vh}.pv-img{max-height:60vh}}
