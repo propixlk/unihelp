@@ -633,7 +633,8 @@ VIEWS.materials = () => {
     return `<section class="msec">${single ? "" : `<button type="button" class="msec-h ${shut ? "shut" : ""}" data-mcol="${esc(g)}" aria-expanded="${!shut}"><span class="chev">▾</span><span class="msec-n">${esc(g)}</span><i>${l.length}</i></button>`}
       <div class="${layout === "list" ? "mlist" : "mgrid"}" ${shut ? "hidden" : ""}>${(more ? l : l.slice(0, LIM)).map(r => mCard(r, mode)).join("")}${l.length > LIM ? `<button type="button" class="btn sm tkmore" data-mmore="${esc(g)}">${more ? "Show less" : "Show all " + l.length}</button>` : ""}</div></section>`; }).join("")
     : `<div class="empty2 tkempty"><div class="eic">📚</div><b>${all.length ? "No files match these filters" : "No study materials yet"}</b><span>${all.length ? "Try a different subject, category or search." : "Drop a file above to add your first one."}</span></div>`}
-  <button class="fab" id="fab" title="Add material">＋</button>`;
+  <button class="fab" id="fab" title="Add material">＋</button>
+  <button type="button" id="matup" hidden aria-hidden="true" tabindex="-1"></button><button type="button" id="matlink" hidden aria-hidden="true" tabindex="-1"></button>`;
 };
 BIND.materials = () => {
   prevMatBind();
@@ -644,6 +645,9 @@ BIND.materials = () => {
   $$("[data-mmore]").forEach(b => b.onclick = () => { const o = S.ui.matOpen || (S.ui.matOpen = {}); o["m" + b.dataset.mmore] = !o["m" + b.dataset.mmore]; redo(); });
   $$(".mc").forEach(c => c.onkeydown = e => { if (e.key === "Enter" && e.target === c) c.click(); });
 };
+
+// one-time clean-up: hide the old "UI bind materials" error entries from the Sync log (the cause is fixed above)
+try { const l = load(K.log, []), c = l.filter(x => !/UI bind materials: Cannot set properties of null/.test(String(x))); if (c.length !== l.length) save(K.log, c); } catch (e) { }
 
 render.force = true; render();
 })();

@@ -7,7 +7,7 @@
 const KM = "uh_mail", KP = "uh_mail_pend";
 const cached = load(KM, {}), pend = load(KP, {});
 const M = { list: cached.mails || [], at: cached.at || null, personal: cached.personal || "", loading: false, err: "", warn: "", weak: false,
-  open: null, msgs: {}, q: "", f: "all", images: false, blobs: {}, newUntil: 0, shown: 10 };
+  open: null, msgs: {}, q: "", f: "all", images: false, blobs: {}, newUntil: 0, shown: 10, sort: load("uh_mail_sort", "new"), sel: new Set(), selMode: false, fresh: new Set() };
 const PAGE = 10;
 const persist = () => save(KM, { mails: M.list.slice(0, 200), at: M.at, personal: M.personal });
 const unread = () => M.list.filter(m => !m.read).length;
@@ -57,12 +57,28 @@ function fixMime(m) { if (m && Array.isArray(m.atts)) m.atts.forEach(a => { if (
 const canView = a => /^image\/(png|jpe?g|gif|webp|bmp|svg\+xml)/.test(a.mime) || a.mime === "application/pdf" || /^text\/|json|csv|xml/.test(a.mime);
 const linkify = t => esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)"'])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
 
+const ts = m => { const t = Date.parse(m.date); return isNaN(t) ? 0 : t; };
 function visible() {
-  const q = M.q.trim().toLowerCase();
-  return M.list.filter(m => {
+  const q = M.q.trim().toLowerCase(), today = new Date();
+  const l = M.list.filter(m => {
     if (M.f === "unread" && m.read) return false; if (M.f === "star" && !m.star) return false; if (M.f === "att" && !m.att) return false; if (M.f === "uni" && m.origin !== "University") return false;
+    if (M.f === "today" && !sameDay(new Date(m.date), today)) return false;
     return !q || `${m.name} ${m.from} ${m.subject} ${m.snippet}`.toLowerCase().includes(q);
   });
+  const by = { new: (a, b) => ts(b) - ts(a), old: (a, b) => ts(a) - ts(b), unread: (a, b) => (a.read - b.read) || (ts(b) - ts(a)), from: (a, b) => String(a.name || a.from).localeCompare(String(b.name || b.from)) || (ts(b) - ts(a)) }[M.sort] || ((a, b) => ts(b) - ts(a));
+  return l.sort(by);
+}
+function groupOf(iso) {
+  const d = new Date(iso), n = new Date(); if (isNaN(d)) return "Older";
+  const diff = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  if (diff <= 0) return "Today"; if (diff === 1) return "Yesterday"; if (diff < 7) return "This week";
+  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() ? "Earlier this month" : d.toLocaleString(undefined, { month: "long", year: "numeric" });
+}
+function hl(text) {
+  const s = esc(text), q = M.q.trim(); if (!q) return s;
+  const words = q.split(/\s+/).filter(w => w.length > 1).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")); if (!words.length) return s;
+  const re = new RegExp("(" + words.join("|") + ")", "gi");
+  return s.split(/(&[a-z#0-9]+;)/i).map((p, i) => i % 2 ? p : p.replace(re, "<mark>$1</mark>")).join("");
 }
 
 // ───────── state changes (read / star) ─────────
@@ -70,11 +86,17 @@ function applyPend(list) {
   for (let i = list.length - 1; i >= 0; i--) if (pend[list[i].id] && pend[list[i].id].del) list.splice(i, 1);
   list.forEach(m => { const p = pend[m.id]; if (p) { if ("read" in p) m.read = p.read; if ("star" in p) m.star = p.star; } }); }
 async function flush() {
-  for (const id of Object.keys(pend)) {
-    const p = pend[id];
-    if (p.del) { try { await api({ action: "maildelete", id }); delete pend[id]; save(KP, pend); } catch (e) { if (/not found/i.test(e.message)) { delete pend[id]; save(KP, pend); } else break; } continue; }
-    const q = { action: "mailmark", id }; if ("read" in p) q.read = p.read ? 1 : 0; if ("star" in p) q.star = p.star ? 1 : 0;
-    try { await api(q); delete pend[id]; save(KP, pend); } catch (e) { break; }
+  const ids = Object.keys(pend); if (!ids.length) return;
+  const groups = {};                                   // one request per kind of change (many ids per request)
+  ids.forEach(id => { const p = pend[id], k = p.del ? "del" : JSON.stringify({ r: "read" in p ? +!!p.read : undefined, s: "star" in p ? +!!p.star : undefined }); (groups[k] = groups[k] || []).push(id); });
+  for (const k of Object.keys(groups)) {
+    const list = groups[k];
+    for (let i = 0; i < list.length; i += 40) {
+      const part = list.slice(i, i + 40), q = k === "del" ? { action: "maildelete", id: part.join(",") } : { action: "mailmark", id: part.join(",") };
+      if (k !== "del") { const o = JSON.parse(k); if (o.r !== undefined) q.read = o.r; if (o.s !== undefined) q.star = o.s; }
+      try { await api(q); part.forEach(id => delete pend[id]); save(KP, pend); }
+      catch (e) { if (/not found/i.test(e.message)) { part.forEach(id => delete pend[id]); save(KP, pend); } else return; }
+    }
   }
 }
 function mark(id, patch) {
@@ -87,14 +109,29 @@ async function markAllRead() {
 }
 
 // Delete = remove from UniHelp only (the real Gmail inbox is never touched)
-function deleteMail(id) {
-  const m = byId(id); if (!m) return;
-  if (!confirm("Delete this mail from UniHelp?\n\nIt is only removed from this system — your real Gmail inbox is not touched.")) return;
-  M.list = M.list.filter(x => x.id !== id); delete M.msgs[id];
-  pend[id] = { del: 1 }; save(KP, pend); persist();
-  if (M.open === id) closeMail();
-  mailChrome(); paintList(); paintStatus(); toast("Mail deleted from UniHelp 🗑");
+function deleteMails(ids) {
+  ids = ids.filter(id => byId(id)); if (!ids.length) return;
+  if (!confirm(ids.length === 1 ? "Delete this mail from UniHelp?\n\nIt is only removed from this system — your real Gmail inbox is not touched." : `Delete ${ids.length} mails from UniHelp?\n\nThey are only removed from this system — your real Gmail inbox is not touched.`)) return;
+  const set = new Set(ids); M.list = M.list.filter(x => !set.has(x.id)); ids.forEach(id => { delete M.msgs[id]; pend[id] = { del: 1 }; M.sel.delete(id); });
+  save(KP, pend); persist(); if (set.has(M.open)) closeMail();
+  mailChrome(); paintList(); paintStatus(); paintBulk(); toast(ids.length === 1 ? "Mail deleted from UniHelp 🗑" : ids.length + " mails deleted from UniHelp 🗑");
   flush();
+}
+const deleteMail = id => deleteMails([id]);
+function bulk(kind) {
+  const ids = [...M.sel]; if (!ids.length) return;
+  if (kind === "del") { deleteMails(ids); return; }
+  const patch = kind === "read" ? { read: true } : kind === "unread" ? { read: false } : { star: true };
+  ids.forEach(id => { const m = byId(id); if (m) { Object.assign(m, patch); pend[id] = Object.assign(pend[id] || {}, patch); } });
+  save(KP, pend); persist(); mailChrome(); paintList(); paintBulk(); toast(`${ids.length} mail${ids.length === 1 ? "" : "s"} updated ✓`); flush();
+}
+function setSel(on) { M.selMode = on; if (!on) M.sel.clear(); const w = $(".mailx"); if (w) w.classList.toggle("selecting", on); paintList(); paintBulk(); const b = $("#msel"); if (b) b.classList.toggle("on", on); }
+function paintBulk() {
+  const el = $("#mbulk"); if (!el) return; const n = M.sel.size; el.hidden = !M.selMode;
+  if (M.selMode) el.innerHTML = `<b>${n ? n + " selected" : "Select mails"}</b><span class="sp"></span><button class="btn sm" data-bk="all">All</button><button class="btn sm" data-bk="read" ${n ? "" : "disabled"}>Read</button><button class="btn sm" data-bk="unread" ${n ? "" : "disabled"}>Unread</button><button class="btn sm" data-bk="star" ${n ? "" : "disabled"}>★</button><button class="btn sm bad" data-bk="del" ${n ? "" : "disabled"}>🗑</button><button class="btn sm" data-bk="x">✕</button>`;
+}
+function step(dir) {                                  // previous / next mail in the current list order
+  const l = visible(), i = l.findIndex(m => m.id === M.open), t = l[i + dir]; if (t) openMail(t.id);
 }
 
 // ───────── loading ─────────
@@ -105,7 +142,7 @@ async function refresh(scan, loud) {
     await flush();
     const j = await api({ action: scan ? "mailrefresh" : "maillist", limit: 200 });
     const old = new Set(M.list.map(m => m.id)), first = !M.at; applyPend(j.mails);
-    const fresh = j.mails.filter(m => !old.has(m.id) && !m.read);
+    const fresh = j.mails.filter(m => !old.has(m.id) && !m.read); if (!first) fresh.forEach(m => M.fresh.add(m.id));
     M.list = j.mails; M.at = new Date().toISOString(); M.personal = j.personal || M.personal; M.warn = j.warn || ""; M.weak = !!j.weakKey; persist();
     if (!first && fresh.length) { M.newUntil = Date.now() + 15000; toast(fresh.length === 1 ? `📧 New mail · ${fresh[0].name || fresh[0].from}` : `📧 ${fresh.length} new mails`); }
     if (loud) toast(fresh.length ? "Mail updated ✓" : "No new mail");
@@ -115,21 +152,27 @@ async function refresh(scan, loud) {
 
 // ───────── views ─────────
 const chipsHTML = () => {
-  const c = k => M.list.filter(m => k === "unread" ? !m.read : k === "star" ? m.star : k === "att" ? m.att : k === "uni" ? m.origin === "University" : true).length;
-  return [["all", "All"], ["unread", "Unread"], ["star", "★ Starred"], ["att", "📎 Files"], ["uni", "🎓 University"]]
+  const today = new Date(), c = k => M.list.filter(m => k === "unread" ? !m.read : k === "star" ? m.star : k === "att" ? m.att : k === "uni" ? m.origin === "University" : k === "today" ? sameDay(new Date(m.date), today) : true).length;
+  return [["all", "All"], ["unread", "Unread"], ["today", "Today"], ["star", "★ Starred"], ["att", "📎 Files"], ["uni", "🎓 University"]]
     .map(([k, l]) => `<button type="button" class="chip ${M.f === k ? "on" : ""}" data-mf="${k}">${l}${c(k) && k !== "all" ? ` <small>${c(k)}</small>` : ""}</button>`).join("");
 };
+function skeleton() { return Array.from({ length: 6 }, () => '<div class="mi sk"><span class="mi-av"></span><span class="mi-b"><i></i><i></i><i></i></span></div>').join(""); }
 function listHTML() {
   const l = visible();
-  if (!l.length) return `<div class="empty2 mxempty"><div class="eic">✉️</div><b>${M.list.length ? "No mail matches" : M.loading ? "Loading mail…" : "No mail yet"}</b><span>${M.list.length ? "Try another filter or search." : M.err ? "" : "Mail forwarded from " + esc(M.personal || "your personal Gmail") + " will appear here."}</span></div>`;
-  const oi = M.open ? l.findIndex(m => m.id === M.open) : -1, lim = Math.max(M.shown, oi + 1), part = l.slice(0, lim), rest = l.length - part.length;
-  return part.map(m => `<div class="mi ${m.read ? "" : "un"} ${M.open === m.id ? "on" : ""}" role="button" tabindex="0" data-mid="${esc(m.id)}">
-    <span class="mi-av" style="--h:${hue(m.from || m.name)}">${esc(initial(m))}</span>
-    <span class="mi-b"><span class="mi-top"><b class="mi-from">${esc(m.name || m.from)}</b><time>${esc(when(m.date))}</time></span>
-      <span class="mi-sub">${esc(m.subject || "(no subject)")}${m.att ? ` <i class="mi-clip">📎${m.att > 1 ? m.att : ""}</i>` : ""}${m.origin === "University" ? ' <i class="mi-uni">🎓</i>' : ""}</span>
-      <span class="mi-sn">${esc(m.snippet)}</span></span>
-    <span class="mi-star ${m.star ? "on" : ""}" data-star="${esc(m.id)}" role="button" aria-label="Star" title="Star">★</span></div>`).join("")
-    + (rest > 0 ? `<div class="mx-more"><button type="button" class="btn" id="mmore">See more · ${rest} more mail${rest === 1 ? "" : "s"}</button></div>` : "");
+  if (!l.length) return M.loading && !M.list.length ? skeleton() : `<div class="empty2 mxempty"><div class="eic">${M.list.length ? "🔎" : "✉️"}</div><b>${M.list.length ? "No mail matches" : "No mail yet"}</b><span>${M.list.length ? "Try another filter or search." : M.err ? "" : "Mail forwarded from " + esc(M.personal || "your personal Gmail") + " will appear here."}</span>${M.list.length ? '<button class="btn sm" id="mclear">Clear filters</button>' : ""}</div>`;
+  const oi = M.open ? l.findIndex(m => m.id === M.open) : -1, lim = Math.max(M.shown, oi + 1), part = l.slice(0, lim), rest = l.length - part.length, grouped = M.sort === "new" || M.sort === "old";
+  let last = "", out = "";
+  part.forEach(m => {
+    if (grouped) { const g = groupOf(m.date); if (g !== last) { last = g; out += `<div class="mx-grp">${esc(g)}</div>`; } }
+    const on = M.sel.has(m.id);
+    out += `<div class="mi ${m.read ? "" : "un"} ${M.open === m.id ? "on" : ""} ${on ? "sel" : ""}" role="button" tabindex="0" data-mid="${esc(m.id)}">
+    ${M.selMode ? `<span class="mi-ck ${on ? "on" : ""}" aria-hidden="true">${on ? "✓" : ""}</span>` : ""}<span class="mi-av" style="--h:${hue(m.from || m.name)}">${esc(initial(m))}</span>
+    <span class="mi-b"><span class="mi-top"><b class="mi-from">${hl(m.name || m.from)}</b>${M.fresh.has(m.id) && !m.read ? '<em class="mi-new">NEW</em>' : ""}<time>${esc(when(m.date))}</time></span>
+      <span class="mi-sub">${hl(m.subject || "(no subject)")}${m.att ? ` <i class="mi-clip">📎${m.att > 1 ? m.att : ""}</i>` : ""}${m.origin === "University" ? ' <i class="mi-uni">🎓</i>' : ""}</span>
+      <span class="mi-sn">${hl(m.snippet)}</span></span>
+    <span class="mi-star ${m.star ? "on" : ""}" data-star="${esc(m.id)}" role="button" aria-label="Star" title="Star">★</span></div>`;
+  });
+  return out + (rest > 0 ? `<div class="mx-more"><button type="button" class="btn" id="mmore">See more · ${rest} more mail${rest === 1 ? "" : "s"}</button></div>` : "");
 }
 const statusText = () => M.loading ? "Checking for mail…" : M.err ? "⚠️ " + M.err : M.at ? `${M.list.length} mail${M.list.length === 1 ? "" : "s"} · updated ${agoShort(M.at)}` : "";
 function notesHTML() {
@@ -141,9 +184,12 @@ VIEWS.mail = () => {
   return `<div class="mailx ${M.open ? "reading" : ""}">
     <section class="card mx-list">
       <div class="mx-tools">
-        <div class="mx-row"><div class="srch" style="flex:1"><input type="search" id="mq" placeholder="Search mail…" value="${esc(M.q)}" autocomplete="off"></div>
-          <button class="btn sm" id="mrefresh" title="Check now">⟳</button><button class="btn sm" id="mallread" title="Mark all as read">✓✓</button></div>
+        <div class="mx-row"><div class="srch" style="flex:1"><input type="search" id="mq" placeholder="Search mail…  ( / )" value="${esc(M.q)}" autocomplete="off"></div>
+          <button class="btn sm" id="mrefresh" title="Check now">⟳</button><button class="btn sm ${M.selMode ? "on" : ""}" id="msel" title="Select several mails">☑</button></div>
         <div class="chips mchips" id="mchips">${chipsHTML()}</div>
+        <div class="mx-row"><select id="msort" class="mx-sort" aria-label="Sort mails"><option value="new" ${M.sort === "new" ? "selected" : ""}>↓ Newest first</option><option value="old" ${M.sort === "old" ? "selected" : ""}>↑ Oldest first</option><option value="unread" ${M.sort === "unread" ? "selected" : ""}>● Unread first</option><option value="from" ${M.sort === "from" ? "selected" : ""}>A–Z Sender</option></select>
+          <button class="btn sm" id="mallread" title="Mark all as read">✓✓ Read all</button></div>
+        <div class="mx-bulk" id="mbulk" hidden></div>
         <div class="tiny" id="mstatus">${esc(statusText())}</div><div id="mnotes">${notesHTML()}</div>
       </div>
       <div id="mlist">${listHTML()}</div>
@@ -151,14 +197,17 @@ VIEWS.mail = () => {
     <section class="card mx-read" id="mread">${readerHTML()}</section></div>`;
 };
 BIND.mail = () => {
-  hydrate(); if (!M.at && !M.loading) refresh(true, false);
+  hydrate(); paintBulk(); if (!M.at && !M.loading) refresh(true, false);
   const l = $("#mlist"), a = l && l.querySelector(".mi.on"); if (a && a.scrollIntoView) a.scrollIntoView({ block: "nearest" });
 };
 
 function readerHead(m, f) {
-  return `<div class="rd-h"><button class="btn sm" id="mback" aria-label="Back">‹ Back</button><span class="sp"></span>
-    <button class="btn sm ${m.star ? "on" : ""}" data-rstar title="Star">★</button><button class="btn sm" data-runread title="Mark as unread">◉ Unread</button><button class="btn sm" data-rdel title="Delete from UniHelp">🗑 Delete</button>
-    ${f && f.from ? `<a class="btn sm" href="mailto:${esc(f.replyTo || f.from)}?subject=${encodeURIComponent(/^re:/i.test(f.subject) ? f.subject : "Re: " + f.subject)}">↩ Reply</a>` : ""}</div>`;
+  const subj = (f && f.subject) || m.subject || "", re = /^re:/i.test(subj) ? subj : "Re: " + subj, fw = /^fwd?:/i.test(subj) ? subj : "Fwd: " + subj;
+  const l = visible(), i = l.findIndex(x => x.id === m.id);
+  return `<div class="rd-h"><button class="btn sm" id="mback" aria-label="Back">‹ Back</button><button class="btn sm" data-step="-1" title="Newer (k)" ${i > 0 ? "" : "disabled"}>↑</button><button class="btn sm" data-step="1" title="Older (j)" ${i >= 0 && i < l.length - 1 ? "" : "disabled"}>↓</button><span class="sp"></span>
+    <button class="btn sm ${m.star ? "on" : ""}" data-rstar title="Star (s)">★</button><button class="btn sm" data-runread title="Mark as unread (u)">◉ Unread</button><button class="btn sm" data-rdel title="Delete from UniHelp (Delete)">🗑 Delete</button>
+    ${f && f.from ? `<a class="btn sm" href="mailto:${esc(f.replyTo || f.from)}?subject=${encodeURIComponent(re)}">↩ Reply</a><a class="btn sm" href="mailto:?subject=${encodeURIComponent(fw)}&body=${encodeURIComponent("\n\n---------- Forwarded ----------\nFrom: " + (m.name || m.from) + " <" + m.from + ">\nDate: " + whenFull(m.date) + "\nSubject: " + subj + "\n\n" + String(f.text || m.snippet || "").slice(0, 1500))}">↪ Forward</a>` : ""}
+    ${f && f.from ? `<button class="btn sm" data-rcopy title="Copy message text">⧉ Copy</button>` : ""}</div>`;
 }
 function readerHTML() {
   const m = byId(M.open); if (!m) return `<div class="empty2 mxempty rd-empty"><div class="eic">📬</div><b>Select a mail to read</b><span>Full message and attachments open here.</span></div>`;
@@ -255,7 +304,12 @@ function previewAtt(i) {
 document.addEventListener("click", e => {
   if (route() !== "mail" || e.target.closest("#modal")) return; const t = e.target; let el;
   if ((el = t.closest("[data-star]"))) { e.stopPropagation(); const m = byId(el.dataset.star); if (m) mark(m.id, { star: !m.star }); return; }
-  if ((el = t.closest("[data-mid]"))) return void openMail(el.dataset.mid);
+  if ((el = t.closest("[data-mid]"))) { const id = el.dataset.mid; if (M.selMode) { M.sel.has(id) ? M.sel.delete(id) : M.sel.add(id); paintList(); return void paintBulk(); } return void openMail(id); }
+  if ((el = t.closest("[data-bk]"))) { const k = el.dataset.bk; if (k === "x") return void setSel(false); if (k === "all") { visible().forEach(m => M.sel.add(m.id)); paintList(); return void paintBulk(); } return void bulk(k); }
+  if (t.closest("#msel")) return void setSel(!M.selMode);
+  if (t.closest("#mclear")) { M.f = "all"; M.q = ""; M.shown = PAGE; const q = $("#mq"); if (q) q.value = ""; return void paintList(); }
+  if ((el = t.closest("[data-step]"))) return void step(+el.dataset.step);
+  if (t.closest("[data-rcopy]")) { const f = M.msgs[M.open]; const txt = (f && (f.text || (f.html ? new DOMParser().parseFromString(f.html, "text/html").body.textContent : ""))) || ""; return void (navigator.clipboard ? navigator.clipboard.writeText(txt.trim()).then(() => toast("Message copied ✓"), () => toast("Could not copy")) : toast("Copy isn't available here")); }
   if (t.closest("#mmore")) { M.shown += PAGE; return void paintList(); }
   if ((el = t.closest("[data-mf]"))) { M.f = el.dataset.mf; M.shown = PAGE; paintList(); return void ($("#mchips").innerHTML = chipsHTML()); }
   if (t.closest("#mrefresh")) return void refresh(true, true);
@@ -269,7 +323,20 @@ document.addEventListener("click", e => {
   if ((el = t.closest("[data-apv]"))) return void previewAtt(+el.dataset.apv);
   if ((el = t.closest("[data-adl]"))) return void downloadAtt(+el.dataset.adl);
 });
-document.addEventListener("keydown", e => { if (route() === "mail" && e.key === "Enter" && e.target.matches && e.target.matches(".mi")) openMail(e.target.dataset.mid); });
+document.addEventListener("change", e => { if (route() === "mail" && e.target && e.target.id === "msort") { M.sort = e.target.value; save("uh_mail_sort", M.sort); M.shown = PAGE; paintList(); paintReaderHead(); } });
+document.addEventListener("keydown", e => {
+  if (route() !== "mail") return;
+  if (e.key === "Enter" && e.target.matches && e.target.matches(".mi")) return void (M.selMode ? e.target.click() : openMail(e.target.dataset.mid));
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || $("#modal").classList.contains("on")) return;
+  const typing = e.target.closest && e.target.closest("input,textarea,select,[contenteditable]");
+  if (e.key === "Escape") { if (typing && e.target.id === "mq") { e.target.blur(); return; } if (M.selMode) return void setSel(false); if (M.open) return void closeMail(); return; }
+  if (typing) return;
+  if (e.key === "/") { e.preventDefault(); const q = $("#mq"); if (q) q.focus(); }
+  else if (e.key === "j" || e.key === "k") { const l = visible(); if (!l.length) return; const i = l.findIndex(m => m.id === M.open); const t = l[e.key === "j" ? Math.min(l.length - 1, i + 1) : Math.max(0, i < 0 ? 0 : i - 1)]; if (t) { openMail(t.id); const el = $(`.mi[data-mid="${CSS.escape(t.id)}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" }); } }
+  else if (M.open && e.key === "s") { const m = byId(M.open); if (m) mark(m.id, { star: !m.star }); }
+  else if (M.open && e.key === "u") { mark(M.open, { read: false }); closeMail(); }
+  else if (M.open && (e.key === "Delete" || e.key === "#")) deleteMail(M.open);
+});
 document.addEventListener("input", e => { if (e.target && e.target.id === "mq") { M.q = e.target.value; M.shown = PAGE; paintList(); } });
 
 // ───────── Home: animated mail icon only (no card) + nav badge ─────────
