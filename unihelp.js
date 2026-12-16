@@ -1895,244 +1895,36 @@ function markAtt(c, k, status, d = todayStr(), sem = currentSem()) {
   upsert("Attendance", { "Attendance ID": ex ? ex["Attendance ID"] : uid(), Date: d, "Subject Code": c, Type: KL[k], Status: status, "Semester Week": semWeek(parseD(d)) || "", Semester: sem });
 }
 const attRow = (k, v) => { v = v || { present: 0, total: 0, canceled: 0, pct: null }; const p = v.pct ?? 0;
-  const need = v.total && p < 80 ? Math.max(0, Math.ceil((0.8 * v.total - v.present) / 0.2 - 1e-9)) : 0;
-  const skip = v.total && p >= 80 ? Math.max(0, Math.floor(v.present / 0.8 - v.total + 1e-9)) : 0;
-  return `<div class="att-srow">
-    <div class="row" style="gap:8px">${pill(k)}<span class="tiny">${v.present}/${v.total} attended${v.canceled ? ` · ${v.canceled} canceled` : ""}</span><span class="sp"></span>
-      <b style="color:${colr(v.pct)}">${v.pct == null ? "—" : p.toFixed(0) + "%"}</b></div>
-    <div class="att-bar"><i style="width:${Math.min(100, p)}%;background:${colr(v.pct)}"></i><u title="80% minimum"></u></div>
-    <div class="tiny" style="margin-top:3px">${!v.total ? "No sessions recorded yet" : need ? `<span style="color:var(--bad);font-weight:600">Attend ${need} in a row to reach 80%</span>` : skip ? `<span style="color:var(--ok)">Can skip ${skip} more &amp; stay ≥ 80%</span>` : `<span style="color:var(--warn)">On the 80% edge — attend next</span>`}</div>
-  </div>`; };
-
-function attMiniRing(pct) {
-  const r = 24, C = 2 * Math.PI * r, v = pct == null ? 0 : Math.max(0, Math.min(100, pct)) / 100;
-  const c = colr(pct);
-  return `<svg class="att-ring" viewBox="0 0 60 60" width="60" height="60" aria-hidden="true">
-    <circle cx="30" cy="30" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6"/>
-    <circle cx="30" cy="30" r="${r}" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - v)}" transform="rotate(-90 30 30)"/>
-  </svg>`;
-}
+  return `<div class="row" style="margin-top:8px">${pill(k)}<span class="sp"></span><b style="color:${colr(v.pct)}">${v.pct == null ? "—" : p.toFixed(0) + "%"}</b></div>
+  <div class="bar" style="margin:5px 0 3px"><i style="width:${p}%;background:${colr(v.pct)}"></i></div>
+  <div class="mt">${v.present}/${v.total} attended${v.canceled ? ` · ${v.canceled} canceled` : ""}${v.total && p < 80 ? ` · attend ${Math.max(0, Math.ceil((0.8 * v.total - v.present) / 0.2))} in a row to reach 80%` : ""}</div>`; };
 
 VIEWS.attendance = () => {
-  const sem = S.ui.attSem || currentSem(), now = new Date(), wk = semWeek();
-  const st = splitStats(sem), comb = _as(sem), seen = new Set();
+  const t = S.ui.attTab || "mark", sem = S.ui.attSem || currentSem(), now = new Date();
+  const tabs = `<div class="chips"><button class="chip ${t === "mark" ? "on" : ""}" data-at="mark">✍️ Mark</button><button class="chip ${t === "analysis" ? "on" : ""}" data-at="analysis">📊 Analysis</button></div>`;
+  if (t === "analysis") { SPLIT = true; try { return tabs + attAnalysis(sem); } finally { SPLIT = false; } }
+  const st = splitStats(sem), seen = new Set(), comb = _as(sem);
   const today = agenda(now).filter(a => (a.kind === "lec" || a.kind === "extra") && a.row["Subject Code"]).filter(a => {
-    const key = String(a.row["Subject Code"]).trim().toUpperCase() + kind(a.row); return seen.has(key) ? false : (seen.add(key), true);
-  });
-  let P = 0, Tt = 0, CN = 0;
-  Object.values(comb).forEach(v => { P += v.present; Tt += v.total; CN += v.canceled; });
-  const pct = Tt ? P / Tt * 100 : null;
-
-  const subs = [...new Set([...rows("Subject").filter(s => s.SubjectCode && (!sem || s.Semester === sem)).map(s => String(s.SubjectCode).trim()), ...Object.keys(comb)])];
-  const subList = subs.map(c => {
-    const hasPrac = hasP(c), cv = comb[c] || { present: 0, total: 0, canceled: 0, pct: null };
-    return { c, name: subjName(c) || c, hasPrac, cv, l: st[hasPrac ? c + "·L" : c], p: hasPrac ? st[c + "·P"] : null };
-  });
-  const lowSubs = subList.filter(x => x.cv.total && x.cv.pct < 80);
-  const safeSubs = subList.filter(x => x.cv.total && x.cv.pct >= 80);
-  const sf = S.ui.attSubjFilter || "all";
-  const filtSubs = subList.filter(x => sf === "low" ? (x.cv.total && x.cv.pct < 80) : sf === "safe" ? (x.cv.total && x.cv.pct >= 80) : sf === "prac" ? x.hasPrac : true);
-
-  const unmarked = today.filter(a => !recOn(todayStr(), String(a.row["Subject Code"]).trim(), kind(a.row)));
-  const markedCnt = today.length - unmarked.length;
-
-  // Analytics calculations (using split stats for per-component bar chart)
-  let splitSub = [];
-  SPLIT = true;
-  try {
-    const sst = attendanceStats(sem);
-    splitSub = Object.keys(sst).filter(c => sst[c].total || sst[c].canceled).map(c => ({ c, v: sst[c], p: sst[c].pct })).sort((a, b) => (a.p ?? 101) - (b.p ?? 101));
-  } finally { SPLIT = false; }
-
-  const recsNoCancel = rows("Attendance").filter(r => (!sem || String(r.Semester || "").trim() === sem) && r["Subject Code"] && !norm(r.Status).includes("cancel"));
-  const wd = Array.from({ length: 7 }, () => ({ a: 0, m: 0 })), wkMap = {};
-  recsNoCancel.forEach(r => {
-    const d = parseD(r.Date), a = isAtt(r.Status);
-    if (d) wd[d.getDay()][a ? "a" : "m"]++;
-    const w = Number(r["Semester Week"]) || (d && semWeek(d)) || 0;
-    if (!w) return;
-    (wkMap[w] = wkMap[w] || { p: 0, t: 0 }); wkMap[w].t++; if (a) wkMap[w].p++;
-  });
-  const weeks = Object.keys(wkMap).map(Number).sort((a, b) => a - b);
-  let cp = 0, ct = 0;
-  const cum = weeks.map(w => { cp += wkMap[w].p; ct += wkMap[w].t; return { l: "W" + w, v: cp / ct * 100 }; });
-  const weekly = weeks.map(w => ({ l: "W" + w, v: Math.round(wkMap[w].p / wkMap[w].t * 100), c: wkMap[w].p / wkMap[w].t < 0.8 ? "var(--bad)" : "var(--ok)" }));
-  const order = [1, 2, 3, 4, 5, 6, 0], missed = order.map(i => ({ l: DAYS[i].slice(0, 3), v: wd[i].m, c: "var(--bad)" }));
-  const worstDay = missed.reduce((b, x) => x.v > (b ? b.v : 0) ? x : b, null);
-  const parts = [{ l: "Attended", v: P, c: "var(--ok)" }, { l: "Absent", v: Tt - P, c: "var(--bad)" }, { l: "Canceled", v: CN, c: "var(--tx3)" }];
-  const lowestSub = subList.filter(x => x.cv.total).sort((a, b) => a.cv.pct - b.cv.pct)[0];
-  const bestSub = subList.filter(x => x.cv.total).sort((a, b) => b.cv.pct - a.cv.pct)[0];
-  const insights = [
-    pct !== null && (pct >= 80 ? `✅ Overall attendance is <b>${pct.toFixed(1)}%</b> — safely above the 80% requirement.` : `⚠️ Overall attendance is <b>${pct.toFixed(1)}%</b> — below the 80% threshold.`),
-    lowSubs.length ? `🔻 Watch list (&lt;80%): <b>${lowSubs.map(x => esc(x.name)).join(", ")}</b>.` : (Tt ? `🛡️ All tracked subjects are currently at or above 80%.` : ""),
-    worstDay && worstDay.v > 0 ? `📆 Most missed classes fall on <b>${worstDay.l}days</b> (${worstDay.v} missed).` : "",
-    lowestSub && bestSub && lowestSub.c !== bestSub.c ? `📊 Range: <b>${esc(bestSub.name)}</b> (${bestSub.cv.pct.toFixed(0)}%) to <b>${esc(lowestSub.name)}</b> (${lowestSub.cv.pct.toFixed(0)}%).` : ""
-  ].filter(Boolean);
-
-  const trMode = S.ui.attTrend || "cum";
-  const rf = S.ui.attRecFilter || "all", rsub = S.ui.attRecSubj || "";
-  const allRecs = rows("Attendance").filter(r => r["Attendance ID"] && (!sem || String(r.Semester || "").trim() === sem))
-    .sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
-  const filtRecs = allRecs.filter(r => {
-    if (rsub && !sameCode(r["Subject Code"], rsub)) return false;
-    const s = norm(r.Status);
-    if (rf === "att") return isAtt(s);
-    if (rf === "abs") return !isAtt(s) && !s.includes("cancel");
-    if (rf === "can") return s.includes("cancel");
-    return true;
-  }).slice(0, 40);
-
-  return `<div class="att-page">
-    <div class="card att-toolbar">
-      <div class="att-tb-left">
-        <select id="asem" aria-label="Semester" style="width:auto">${semesters().map(s => `<option ${s === sem ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
-        ${wk ? `<span class="pill acc">Week ${wk}</span>` : ""}
-        <span class="pill ${pct == null ? "" : pct < 80 ? "bad" : "ok"}">${pct == null ? "No records" : pct >= 80 ? "On track ≥ 80%" : "Below 80% target"}</span>
-      </div>
-      <div class="att-tb-right">
-        <div class="att-jumps">
-          <button type="button" class="btn sm" data-ajump="att-today">Today</button>
-          <button type="button" class="btn sm" data-ajump="att-subjects">Subjects</button>
-          <button type="button" class="btn sm" data-ajump="att-analytics">Analytics</button>
-          <button type="button" class="btn sm" data-ajump="att-records">History</button>
-        </div>
-        <button type="button" class="btn pri sm" id="aadd">＋ Add missed day</button>
-      </div>
-    </div>
-
-    <div class="att-kpis">
-      <div class="card att-kpi att-kpi-main">
-        ${attMiniRing(pct)}
-        <div>
-          <div class="tiny">OVERALL ATTENDANCE</div>
-          <div class="att-kval" style="color:${colr(pct)}">${pct == null ? "—" : pct.toFixed(1) + "%"}</div>
-          <div class="tiny">${P}/${Tt} attended${CN ? ` · ${CN} canceled` : ""}</div>
-        </div>
-      </div>
-      <div class="card att-kpi">
-        <div class="tiny">TODAY'S CLASSES</div>
-        <div class="att-kval">${today.length ? `${markedCnt}<span class="muted">/${today.length}</span>` : "0"}</div>
-        <div class="tiny">${today.length ? (unmarked.length ? `${unmarked.length} waiting to mark` : "All marked for today ✓") : "No classes today"}</div>
-      </div>
-      <div class="card att-kpi">
-        <div class="tiny">80% HEALTH</div>
-        <div class="att-kval" style="color:${lowSubs.length ? "var(--bad)" : Tt ? "var(--ok)" : "var(--tx2)"}">${lowSubs.length ? `${lowSubs.length} at risk` : Tt ? "All safe" : "—"}</div>
-        <div class="tiny">${safeSubs.length} subject${safeSubs.length === 1 ? "" : "s"} ≥ 80%${lowSubs.length ? ` · ${lowSubs.length} need recovery` : ""}</div>
-      </div>
-      <div class="card att-kpi">
-        <div class="tiny">WATCH / PATTERN</div>
-        <div class="att-kval" style="font-size:17px;line-height:1.25">${lowestSub ? `${esc(lowestSub.c)} · ${lowestSub.cv.pct.toFixed(0)}%` : "—"}</div>
-        <div class="tiny">${worstDay && worstDay.v > 0 ? `Most missed: ${worstDay.l} (${worstDay.v})` : "Zero missed classes 🎉"}</div>
-      </div>
-    </div>
-
-    <div class="att-main">
-      <div class="att-col">
-        <div class="card" id="att-today">
-          <div class="att-chead">
-            <div><h3>✍️ Today · ${esc(fmtD(now))}</h3>${wk ? `<div class="tiny">Semester Week ${wk}</div>` : ""}</div>
-            ${unmarked.length ? `<button type="button" class="btn sm ok" id="amarkall">✓ Mark all present</button>` : ""}
-          </div>
-          <div class="att-today-list">
-            ${today.map(a => {
-              const c = String(a.row["Subject Code"]).trim(), k = kind(a.row), m = recOn(todayStr(), c, k);
-              const ms = m ? norm(m.Status) : "", stAtt = m && isAtt(ms), stCan = m && ms.includes("cancel"), stAbs = m && !stAtt && !stCan;
-              return `<div class="att-titem ${m ? "marked" : ""}">
-                <div class="att-tinfo">
-                  <div class="row" style="gap:6px"><span class="att-tem">${KE[k]}</span><b class="tt">${esc(subjName(c))}</b>${pill(k)}</div>
-                  <div class="mt">${esc(fmtT(hm(a.t)))}${a.end ? "–" + esc(fmtT(a.end)) : ""}${a.row.Location ? " · 📍 " + esc(a.row.Location) : ""} ${m ? statusPill(m.Status) : `<span class="pill">Unmarked</span>`}</div>
-                </div>
-                <div class="att-seg" role="group" aria-label="Mark attendance">
-                  <button type="button" class="att-sbtn ok ${stAtt ? "on" : ""}" data-att="${esc(c)}|${k}|Attended" title="Attended">✅<span>Present</span></button>
-                  <button type="button" class="att-sbtn bad ${stAbs ? "on" : ""}" data-att="${esc(c)}|${k}|Not Attended" title="Absent">❌<span>Absent</span></button>
-                  <button type="button" class="att-sbtn mut ${stCan ? "on" : ""}" data-att="${esc(c)}|${k}|Canceled" title="Canceled">🚫<span>Canceled</span></button>
-                </div>
-              </div>`;
-            }).join("") || `<div class="empty">No lectures or practicals in today's timetable 🎉</div>`}
-          </div>
-          <div class="tiny" style="margin-top:10px">Tip: Marking 🚫 <b>Canceled</b> before a class automatically stops its Telegram reminders.</div>
-        </div>
-
-        <div class="att-skip-slot"></div>
-      </div>
-
-      <div class="att-col">
-        <div class="card" id="att-subjects">
-          <div class="att-chead">
-            <h3>📊 Subject health</h3>
-            <div class="seg2">
-              <button type="button" data-attsf="all" class="${sf === "all" ? "on" : ""}">All<i>${subList.length}</i></button>
-              <button type="button" data-attsf="low" class="${sf === "low" ? "on" : ""} ${lowSubs.length ? "warn" : ""}">&lt;80%<i>${lowSubs.length}</i></button>
-              <button type="button" data-attsf="safe" class="${sf === "safe" ? "on" : ""}">Safe<i>${safeSubs.length}</i></button>
-              ${subList.some(x => x.hasPrac) ? `<button type="button" data-attsf="prac" class="${sf === "prac" ? "on" : ""}">Labs</button>` : ""}
-            </div>
-          </div>
-          <div class="att-subj-list">
-            ${filtSubs.map(x => `<div class="att-scard ${x.cv.total && x.cv.pct < 80 ? "low" : ""}">
-              <div class="row" style="gap:8px;margin-bottom:4px">
-                <div class="tt sp">${esc(x.name)} <span class="tiny">(${esc(x.c)})</span></div>
-                <b style="color:${colr(x.cv.pct)}">${x.cv.pct == null ? "—" : x.cv.pct.toFixed(0) + "%"}</b>
-              </div>
-              ${attRow("L", x.l)}
-              ${x.hasPrac ? attRow("P", x.p) : ""}
-            </div>`).join("") || `<div class="empty">${subList.length ? "No subjects match this filter" : "No subjects for this semester"}</div>`}
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="att-charts" id="att-analytics">
-      <div class="card">
-        <h3>🎯 Overview &amp; insights</h3>
-        <div class="row wrap" style="gap:18px;justify-content:center">${donut(parts, pct !== null ? pct.toFixed(0) + "%" : "—")}${legend(parts.map(p => ({ ...p, t: p.v })))}</div>
-        ${insights.length ? `<div class="insights">${insights.map(i => `<div>${i}</div>`).join("")}</div>` : ""}
-      </div>
-      <div class="card">
-        <h3>📊 Attendance by subject</h3>
-        ${splitSub.length ? bars(splitSub.map(x => ({ l: x.c, v: Math.round(x.p ?? 0), c: colr(x.p) })), { max: 100, ref: 80, fmt: v => v + "%" }) : `<div class="empty">Mark attendance to compare subjects</div>`}
-      </div>
-      <div class="card">
-        <div class="att-chead">
-          <h3>📈 Weekly trend</h3>
-          <div class="seg2">
-            <button type="button" data-atttr="cum" class="${trMode === "cum" ? "on" : ""}">Cumulative</button>
-            <button type="button" data-atttr="wk" class="${trMode === "wk" ? "on" : ""}">Per week</button>
-          </div>
-        </div>
-        ${trMode === "cum"
-          ? (cum.length ? lineChart(cum, { ref: 80 }) : `<div class="empty">Needs “Semester Week” data</div>`)
-          : (weekly.length ? bars(weekly, { max: 100, ref: 80, fmt: v => v + "%" }) : `<div class="empty">No weekly data yet</div>`)}
-      </div>
-      <div class="card">
-        <h3>🚫 Missed classes by weekday</h3>
-        ${recsNoCancel.length ? bars(missed, { fmt: v => v }) : `<div class="empty">No attendance data yet</div>`}
-      </div>
-    </div>
-
-    <div class="card" id="att-records">
-      <div class="att-chead">
-        <h3>🕘 Attendance history <span class="pill">${allRecs.length}</span></h3>
-        <div class="row wrap" style="gap:6px">
-          <div class="seg2">
-            <button type="button" data-attrf="all" class="${rf === "all" ? "on" : ""}">All</button>
-            <button type="button" data-attrf="att" class="${rf === "att" ? "on" : ""}">Present</button>
-            <button type="button" data-attrf="abs" class="${rf === "abs" ? "on" : ""}">Absent</button>
-            <button type="button" data-attrf="can" class="${rf === "can" ? "on" : ""}">Canceled</button>
-          </div>
-          <select id="afsub" style="width:auto;max-width:170px">
-            <option value="">All subjects</option>
-            ${subs.map(c => `<option value="${esc(c)}" ${sameCode(rsub, c) ? "selected" : ""}>${esc(subjName(c) || c)}</option>`).join("")}
-          </select>
-          <button type="button" class="btn sm" id="aadd2">＋ Add</button>
-        </div>
-      </div>
-      ${filtRecs.map(r => `<div class="item">
-        <div class="em">${KE[kind(r)]}</div>
-        <div class="bd"><div class="tt">${esc(subjName(r["Subject Code"]))}</div>
-        <div class="mt">${esc(fmtD(parseD(r.Date)))}${r["Semester Week"] ? " · Week " + esc(r["Semester Week"]) : ""} · ${pill(kind(r))} ${statusPill(r.Status)}</div></div>
-        <div class="acts"><button type="button" class="btn sm" data-aedit="${esc(r["Attendance ID"])}" title="Edit">✎</button><button type="button" class="btn sm" data-adel="${esc(r["Attendance ID"])}" title="Delete">🗑</button></div>
-      </div>`).join("") || `<div class="empty">No attendance records match this filter</div>`}
-    </div>
+    const key = String(a.row["Subject Code"]).trim().toUpperCase() + kind(a.row); return seen.has(key) ? false : (seen.add(key), true); });
+  let P = 0, Tt = 0; Object.values(comb).forEach(v => { P += v.present; Tt += v.total; });
+  const subs = [...new Set([...rows("Subject").filter(s => s.SubjectCode && s.Semester === sem).map(s => String(s.SubjectCode).trim()), ...Object.keys(comb)])];
+  const recent = rows("Attendance").filter(r => r["Attendance ID"] && String(r.Semester || "").trim() === sem).sort((a, b) => String(b.Date).localeCompare(String(a.Date))).slice(0, 25);
+  const wk = semWeek();
+  return tabs + `<div class="row wrap" style="margin-bottom:14px"><select id="asem" style="width:auto">${semesters().map(s => `<option ${s === sem ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+    <div class="sp"></div><div class="pill ${Tt && P / Tt < .8 ? "bad" : "ok"}" style="font-size:14px;padding:6px 12px">Overall ${Tt ? (P / Tt * 100).toFixed(1) : "—"}%</div></div>
+  <div class="grid g2">
+    <div class="card"><h3>✍️ Today — ${esc(fmtD(now))}${wk ? " · Week " + wk : ""}</h3>
+      ${today.map(a => { const c = String(a.row["Subject Code"]).trim(), k = kind(a.row), m = recOn(todayStr(), c, k);
+        return `<div class="item"><div class="em">${KE[k]}</div><div class="bd"><div class="tt">${esc(subjName(c))}</div><div class="mt">${pill(k)} ${esc(fmtT(hm(a.t)))}${a.end ? "–" + esc(fmtT(a.end)) : ""} ${m ? statusPill(m.Status) : ""}</div></div>
+        <div class="acts"><button class="btn sm" data-att="${esc(c)}|${k}|Attended" title="Attended">✅</button><button class="btn sm" data-att="${esc(c)}|${k}|Not Attended" title="Not attended">❌</button><button class="btn sm" data-att="${esc(c)}|${k}|Canceled" title="Canceled">🚫</button></div></div>`; }).join("")
+        || `<div class="empty">No lectures or practicals in today's timetable 🎉</div>`}
+      <div class="row wrap" style="margin-top:10px"><button class="btn pri" id="aadd">＋ Add missed day</button></div>
+      <div class="tiny" style="margin-top:8px">Missed marking a day? Use “Add missed day” to record any past date. Marking 🚫 Canceled <b>before</b> a class stops its Telegram reminders.</div></div>
+    <div class="card"><h3>📊 By subject</h3>${subs.map(c => { const p = hasP(c);
+      return `<div class="item"><div class="bd"><div class="tt">${esc(subjName(c))}</div>${attRow("L", st[p ? c + "·L" : c])}${p ? attRow("P", st[c + "·P"]) : ""}</div></div>`; }).join("") || `<div class="empty">No subjects for this semester</div>`}</div>
+    <div class="card"><h3>🕘 Recent records</h3>${recent.map(r => `<div class="item"><div class="bd"><div class="tt">${esc(subjName(r["Subject Code"]))}</div>
+      <div class="mt">${esc(fmtD(parseD(r.Date)))}${r["Semester Week"] ? " · Week " + esc(r["Semester Week"]) : ""} · ${pill(kind(r))} ${statusPill(r.Status)}</div></div>
+      <div class="acts"><button class="btn sm" data-aedit="${esc(r["Attendance ID"])}">✎</button><button class="btn sm" data-adel="${esc(r["Attendance ID"])}">🗑</button></div></div>`).join("") || `<div class="empty">No records</div>`}</div>
   </div>`;
 };
 function openAttForm(row) {
@@ -2148,31 +1940,16 @@ function openAttForm(row) {
   ok(form);
   if (!row) form.addEventListener("submit", e => {
     const d = form.elements.Date.value, c = form.elements["Subject Code"].value, k = form.elements.Type.value === "Practical" ? "P" : "L";
-    if (c && recOn(d, c, k)) { e.preventDefault(); e.stopImmediatePropagation(); toast("Already recorded for that day — edit it from Attendance history"); } }, true);
+    if (c && recOn(d, c, k)) { e.preventDefault(); e.stopImmediatePropagation(); toast("Already recorded for that day — edit it from Recent records"); } }, true);
 }
 BIND.attendance = () => {
   const re = () => { render.force = true; render(); };
-  const sem = () => S.ui.attSem || currentSem();
+  $$("[data-at]").forEach(b => b.onclick = () => { S.ui.attTab = b.dataset.at; re(); });
   $("#asem").onchange = e => { S.ui.attSem = e.target.value; re(); };
-  $$("[data-ajump]").forEach(b => b.onclick = () => { const el = document.getElementById(b.dataset.ajump); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
-  $$("[data-attsf]").forEach(b => b.onclick = () => { S.ui.attSubjFilter = b.dataset.attsf; re(); });
-  $$("[data-atttr]").forEach(b => b.onclick = () => { S.ui.attTrend = b.dataset.atttr; re(); });
-  $$("[data-attrf]").forEach(b => b.onclick = () => { S.ui.attRecFilter = b.dataset.attrf; re(); });
-  if ($("#afsub")) $("#afsub").onchange = e => { S.ui.attRecSubj = e.target.value; re(); };
-  $$("[data-att]").forEach(b => b.onclick = () => { const [c, k, s] = b.dataset.att.split("|"); markAtt(c, k, s, todayStr(), sem()); toast(`${subjName(c)} · ${KL[k]}: ${s}`); });
-  if ($("#amarkall")) $("#amarkall").onclick = () => {
-    const seen = new Set();
-    const list = agenda(new Date()).filter(a => (a.kind === "lec" || a.kind === "extra") && a.row["Subject Code"]).filter(a => {
-      const key = String(a.row["Subject Code"]).trim().toUpperCase() + kind(a.row); return seen.has(key) ? false : (seen.add(key), true);
-    }).filter(a => !recOn(todayStr(), String(a.row["Subject Code"]).trim(), kind(a.row)));
-    if (!list.length) return;
-    list.forEach(a => markAtt(String(a.row["Subject Code"]).trim(), kind(a.row), "Attended", todayStr(), sem()));
-    toast(`✅ Marked ${list.length} class${list.length === 1 ? "" : "es"} present`);
-  };
+  $$("[data-att]").forEach(b => b.onclick = () => { const [c, k, s] = b.dataset.att.split("|"); markAtt(c, k, s); toast(`${subjName(c)} · ${KL[k]}: ${s}`); });
   $$("[data-adel]").forEach(b => b.onclick = () => { if (confirm("Delete this record?")) del("Attendance", b.dataset.adel); });
   $$("[data-aedit]").forEach(b => b.onclick = () => openAttForm(rows("Attendance").find(r => r["Attendance ID"] === b.dataset.aedit)));
   if ($("#aadd")) $("#aadd").onclick = () => openAttForm();
-  if ($("#aadd2")) $("#aadd2").onclick = () => openAttForm();
 };
 
 // ═════════ 2. 🌱 GROW-PLANT FOCUS ENGINE ═════════
@@ -3734,9 +3511,9 @@ VIEWS.home = () => {
 };
 BIND.home = () => { _bindHome(); };
 
-// Attendance page (injects "Can I skip?" projection card into the unified Attendance layout)
-const _att = VIEWS.attendance, attSlot = '<div class="att-skip-slot"></div>';
-VIEWS.attendance = () => { const h = _att(); return h.includes(attSlot) ? h.replace(attSlot, () => skipCard(S.ui.attSem || currentSem())) : h; };
+// Attendance page
+const _att = VIEWS.attendance, byS = '<div class="card"><h3>📊 By subject';
+VIEWS.attendance = () => { const h = _att(); return h.includes(byS) ? h.replace(byS, () => skipCard(S.ui.attSem || currentSem()) + byS) : h; };
 
 // ═════════ Focus Studio Page (unified, zero duplicate cards) ═════════
 VIEWS.focus = () => {
