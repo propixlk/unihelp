@@ -14,7 +14,8 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 const DEFAULT_SETTINGS = {
   apiUrl: "", apiKey: "", lastSync: null,
   pomo: { focus: 25, short: 5, long: 15, longEvery: 4, autoBreak: true, autoFocus: false, goal: 8,
-          notifyTg: true, chime: true, ambient: "off", volume: 0.35, wakeLock: true }
+          notifyTg: true, chime: true, ambient: "off", volume: 0.35, wakeLock: true,
+          style: "timer", theme: "midnight", species: "auto", hidePlantClock: false }
 };
 const S = {
   data: load(K.data, {}),
@@ -1078,7 +1079,7 @@ function chime() {
 }
 const AMB = {
   node: null, gain: null, extra: [],
-  types: { off: "Off", rain: "🌧 Rain", brown: "🌊 Brown noise", pink: "🌸 Pink noise", white: "📻 White noise", clock: "⏱ Ticking clock" },
+  types: { off: "Off", rain: "🌧 Rain", fire: "🔥 Fireplace", wind: "🌲 Forest wind", brown: "🌊 Brown noise", pink: "🌸 Pink noise", white: "📻 White noise", clock: "⏱ Ticking clock" },
   set(type) { S.settings.pomo.ambient = type; persistSettings(); this.stop(); if (type !== "off") this.play(type); },
   resume() { if (S.settings.pomo.ambient !== "off" && !this.node) this.play(S.settings.pomo.ambient); },
   vol(v) { S.settings.pomo.volume = v; persistSettings(); if (this.gain) this.gain.gain.value = v; },
@@ -1097,19 +1098,33 @@ const AMB = {
     for (let i = 0; i < len; i++) {
       const w = Math.random() * 2 - 1;
       if (type === "white") d[i] = w * 0.5;
-      else if (type === "brown" || type === "rain") { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+      else if (type === "brown" || type === "rain" || type === "fire" || type === "wind") { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
       else { b0 = .99886 * b0 + w * .0555179; b1 = .99332 * b1 + w * .0750759; b2 = .969 * b2 + w * .153852; b3 = .8665 * b3 + w * .3104856; b4 = .55 * b4 + w * .5329522; b5 = -.7616 * b5 - w * .016898; d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * .5362) * .11; b6 = w * .115926; }
     }
     const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
     if (type === "rain") {
       const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 400;
       const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 6000;
-      // pink layer for "drops"
       const len2 = c.sampleRate * 2, b2f = c.createBuffer(1, len2, c.sampleRate), e = b2f.getChannelData(0);
       for (let i = 0; i < len2; i++) e[i] = Math.random() < 0.0008 ? (Math.random() * 2 - 1) : e[i - 1] * 0.93 || 0;
       const drops = c.createBufferSource(); drops.buffer = b2f; drops.loop = true; const dg = c.createGain(); dg.gain.value = 0.5;
       drops.connect(dg).connect(this.gain); drops.start(); this.extra.push(drops);
       src.connect(hp).connect(lp).connect(this.gain);
+    } else if (type === "fire") {
+      const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 420;
+      const len2 = c.sampleRate * 3, b2f = c.createBuffer(1, len2, c.sampleRate), e = b2f.getChannelData(0);
+      for (let i = 0; i < len2; i++) e[i] = Math.random() < 0.00035 ? (Math.random() * 2 - 1) * 0.9 : (e[i - 1] || 0) * 0.88;
+      const crack = c.createBufferSource(); crack.buffer = b2f; crack.loop = true;
+      const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 2200;
+      const cg = c.createGain(); cg.gain.value = 0.7;
+      crack.connect(bp).connect(cg).connect(this.gain); crack.start(); this.extra.push(crack);
+      src.connect(lp).connect(this.gain);
+    } else if (type === "wind") {
+      const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 520; bp.Q.value = 1.4;
+      const lfo = c.createOscillator(); lfo.frequency.value = 0.12;
+      const lg = c.createGain(); lg.gain.value = 260;
+      lfo.connect(lg).connect(bp.frequency); lfo.start(); this.extra.push(lfo);
+      src.connect(bp).connect(this.gain);
     } else src.connect(this.gain);
     src.start(); this.node = src;
   }
@@ -1880,36 +1895,244 @@ function markAtt(c, k, status, d = todayStr(), sem = currentSem()) {
   upsert("Attendance", { "Attendance ID": ex ? ex["Attendance ID"] : uid(), Date: d, "Subject Code": c, Type: KL[k], Status: status, "Semester Week": semWeek(parseD(d)) || "", Semester: sem });
 }
 const attRow = (k, v) => { v = v || { present: 0, total: 0, canceled: 0, pct: null }; const p = v.pct ?? 0;
-  return `<div class="row" style="margin-top:8px">${pill(k)}<span class="sp"></span><b style="color:${colr(v.pct)}">${v.pct == null ? "—" : p.toFixed(0) + "%"}</b></div>
-  <div class="bar" style="margin:5px 0 3px"><i style="width:${p}%;background:${colr(v.pct)}"></i></div>
-  <div class="mt">${v.present}/${v.total} attended${v.canceled ? ` · ${v.canceled} canceled` : ""}${v.total && p < 80 ? ` · attend ${Math.max(0, Math.ceil((0.8 * v.total - v.present) / 0.2))} in a row to reach 80%` : ""}</div>`; };
+  const need = v.total && p < 80 ? Math.max(0, Math.ceil((0.8 * v.total - v.present) / 0.2 - 1e-9)) : 0;
+  const skip = v.total && p >= 80 ? Math.max(0, Math.floor(v.present / 0.8 - v.total + 1e-9)) : 0;
+  return `<div class="att-srow">
+    <div class="row" style="gap:8px">${pill(k)}<span class="tiny">${v.present}/${v.total} attended${v.canceled ? ` · ${v.canceled} canceled` : ""}</span><span class="sp"></span>
+      <b style="color:${colr(v.pct)}">${v.pct == null ? "—" : p.toFixed(0) + "%"}</b></div>
+    <div class="att-bar"><i style="width:${Math.min(100, p)}%;background:${colr(v.pct)}"></i><u title="80% minimum"></u></div>
+    <div class="tiny" style="margin-top:3px">${!v.total ? "No sessions recorded yet" : need ? `<span style="color:var(--bad);font-weight:600">Attend ${need} in a row to reach 80%</span>` : skip ? `<span style="color:var(--ok)">Can skip ${skip} more &amp; stay ≥ 80%</span>` : `<span style="color:var(--warn)">On the 80% edge — attend next</span>`}</div>
+  </div>`; };
+
+function attMiniRing(pct) {
+  const r = 24, C = 2 * Math.PI * r, v = pct == null ? 0 : Math.max(0, Math.min(100, pct)) / 100;
+  const c = colr(pct);
+  return `<svg class="att-ring" viewBox="0 0 60 60" width="60" height="60" aria-hidden="true">
+    <circle cx="30" cy="30" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6"/>
+    <circle cx="30" cy="30" r="${r}" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - v)}" transform="rotate(-90 30 30)"/>
+  </svg>`;
+}
 
 VIEWS.attendance = () => {
-  const t = S.ui.attTab || "mark", sem = S.ui.attSem || currentSem(), now = new Date();
-  const tabs = `<div class="chips"><button class="chip ${t === "mark" ? "on" : ""}" data-at="mark">✍️ Mark</button><button class="chip ${t === "analysis" ? "on" : ""}" data-at="analysis">📊 Analysis</button></div>`;
-  if (t === "analysis") { SPLIT = true; try { return tabs + attAnalysis(sem); } finally { SPLIT = false; } }
-  const st = splitStats(sem), seen = new Set(), comb = _as(sem);
+  const sem = S.ui.attSem || currentSem(), now = new Date(), wk = semWeek();
+  const st = splitStats(sem), comb = _as(sem), seen = new Set();
   const today = agenda(now).filter(a => (a.kind === "lec" || a.kind === "extra") && a.row["Subject Code"]).filter(a => {
-    const key = String(a.row["Subject Code"]).trim().toUpperCase() + kind(a.row); return seen.has(key) ? false : (seen.add(key), true); });
-  let P = 0, Tt = 0; Object.values(comb).forEach(v => { P += v.present; Tt += v.total; });
-  const subs = [...new Set([...rows("Subject").filter(s => s.SubjectCode && s.Semester === sem).map(s => String(s.SubjectCode).trim()), ...Object.keys(comb)])];
-  const recent = rows("Attendance").filter(r => r["Attendance ID"] && String(r.Semester || "").trim() === sem).sort((a, b) => String(b.Date).localeCompare(String(a.Date))).slice(0, 25);
-  const wk = semWeek();
-  return tabs + `<div class="row wrap" style="margin-bottom:14px"><select id="asem" style="width:auto">${semesters().map(s => `<option ${s === sem ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
-    <div class="sp"></div><div class="pill ${Tt && P / Tt < .8 ? "bad" : "ok"}" style="font-size:14px;padding:6px 12px">Overall ${Tt ? (P / Tt * 100).toFixed(1) : "—"}%</div></div>
-  <div class="grid g2">
-    <div class="card"><h3>✍️ Today — ${esc(fmtD(now))}${wk ? " · Week " + wk : ""}</h3>
-      ${today.map(a => { const c = String(a.row["Subject Code"]).trim(), k = kind(a.row), m = recOn(todayStr(), c, k);
-        return `<div class="item"><div class="em">${KE[k]}</div><div class="bd"><div class="tt">${esc(subjName(c))}</div><div class="mt">${pill(k)} ${esc(fmtT(hm(a.t)))}${a.end ? "–" + esc(fmtT(a.end)) : ""} ${m ? statusPill(m.Status) : ""}</div></div>
-        <div class="acts"><button class="btn sm" data-att="${esc(c)}|${k}|Attended" title="Attended">✅</button><button class="btn sm" data-att="${esc(c)}|${k}|Not Attended" title="Not attended">❌</button><button class="btn sm" data-att="${esc(c)}|${k}|Canceled" title="Canceled">🚫</button></div></div>`; }).join("")
-        || `<div class="empty">No lectures or practicals in today's timetable 🎉</div>`}
-      <div class="row wrap" style="margin-top:10px"><button class="btn pri" id="aadd">＋ Add missed day</button></div>
-      <div class="tiny" style="margin-top:8px">Missed marking a day? Use “Add missed day” to record any past date. Marking 🚫 Canceled <b>before</b> a class stops its Telegram reminders.</div></div>
-    <div class="card"><h3>📊 By subject</h3>${subs.map(c => { const p = hasP(c);
-      return `<div class="item"><div class="bd"><div class="tt">${esc(subjName(c))}</div>${attRow("L", st[p ? c + "·L" : c])}${p ? attRow("P", st[c + "·P"]) : ""}</div></div>`; }).join("") || `<div class="empty">No subjects for this semester</div>`}</div>
-    <div class="card"><h3>🕘 Recent records</h3>${recent.map(r => `<div class="item"><div class="bd"><div class="tt">${esc(subjName(r["Subject Code"]))}</div>
-      <div class="mt">${esc(fmtD(parseD(r.Date)))}${r["Semester Week"] ? " · Week " + esc(r["Semester Week"]) : ""} · ${pill(kind(r))} ${statusPill(r.Status)}</div></div>
-      <div class="acts"><button class="btn sm" data-aedit="${esc(r["Attendance ID"])}">✎</button><button class="btn sm" data-adel="${esc(r["Attendance ID"])}">🗑</button></div></div>`).join("") || `<div class="empty">No records</div>`}</div>
+    const key = String(a.row["Subject Code"]).trim().toUpperCase() + kind(a.row); return seen.has(key) ? false : (seen.add(key), true);
+  });
+  let P = 0, Tt = 0, CN = 0;
+  Object.values(comb).forEach(v => { P += v.present; Tt += v.total; CN += v.canceled; });
+  const pct = Tt ? P / Tt * 100 : null;
+
+  const subs = [...new Set([...rows("Subject").filter(s => s.SubjectCode && (!sem || s.Semester === sem)).map(s => String(s.SubjectCode).trim()), ...Object.keys(comb)])];
+  const subList = subs.map(c => {
+    const hasPrac = hasP(c), cv = comb[c] || { present: 0, total: 0, canceled: 0, pct: null };
+    return { c, name: subjName(c) || c, hasPrac, cv, l: st[hasPrac ? c + "·L" : c], p: hasPrac ? st[c + "·P"] : null };
+  });
+  const lowSubs = subList.filter(x => x.cv.total && x.cv.pct < 80);
+  const safeSubs = subList.filter(x => x.cv.total && x.cv.pct >= 80);
+  const sf = S.ui.attSubjFilter || "all";
+  const filtSubs = subList.filter(x => sf === "low" ? (x.cv.total && x.cv.pct < 80) : sf === "safe" ? (x.cv.total && x.cv.pct >= 80) : sf === "prac" ? x.hasPrac : true);
+
+  const unmarked = today.filter(a => !recOn(todayStr(), String(a.row["Subject Code"]).trim(), kind(a.row)));
+  const markedCnt = today.length - unmarked.length;
+
+  // Analytics calculations (using split stats for per-component bar chart)
+  let splitSub = [];
+  SPLIT = true;
+  try {
+    const sst = attendanceStats(sem);
+    splitSub = Object.keys(sst).filter(c => sst[c].total || sst[c].canceled).map(c => ({ c, v: sst[c], p: sst[c].pct })).sort((a, b) => (a.p ?? 101) - (b.p ?? 101));
+  } finally { SPLIT = false; }
+
+  const recsNoCancel = rows("Attendance").filter(r => (!sem || String(r.Semester || "").trim() === sem) && r["Subject Code"] && !norm(r.Status).includes("cancel"));
+  const wd = Array.from({ length: 7 }, () => ({ a: 0, m: 0 })), wkMap = {};
+  recsNoCancel.forEach(r => {
+    const d = parseD(r.Date), a = isAtt(r.Status);
+    if (d) wd[d.getDay()][a ? "a" : "m"]++;
+    const w = Number(r["Semester Week"]) || (d && semWeek(d)) || 0;
+    if (!w) return;
+    (wkMap[w] = wkMap[w] || { p: 0, t: 0 }); wkMap[w].t++; if (a) wkMap[w].p++;
+  });
+  const weeks = Object.keys(wkMap).map(Number).sort((a, b) => a - b);
+  let cp = 0, ct = 0;
+  const cum = weeks.map(w => { cp += wkMap[w].p; ct += wkMap[w].t; return { l: "W" + w, v: cp / ct * 100 }; });
+  const weekly = weeks.map(w => ({ l: "W" + w, v: Math.round(wkMap[w].p / wkMap[w].t * 100), c: wkMap[w].p / wkMap[w].t < 0.8 ? "var(--bad)" : "var(--ok)" }));
+  const order = [1, 2, 3, 4, 5, 6, 0], missed = order.map(i => ({ l: DAYS[i].slice(0, 3), v: wd[i].m, c: "var(--bad)" }));
+  const worstDay = missed.reduce((b, x) => x.v > (b ? b.v : 0) ? x : b, null);
+  const parts = [{ l: "Attended", v: P, c: "var(--ok)" }, { l: "Absent", v: Tt - P, c: "var(--bad)" }, { l: "Canceled", v: CN, c: "var(--tx3)" }];
+  const lowestSub = subList.filter(x => x.cv.total).sort((a, b) => a.cv.pct - b.cv.pct)[0];
+  const bestSub = subList.filter(x => x.cv.total).sort((a, b) => b.cv.pct - a.cv.pct)[0];
+  const insights = [
+    pct !== null && (pct >= 80 ? `✅ Overall attendance is <b>${pct.toFixed(1)}%</b> — safely above the 80% requirement.` : `⚠️ Overall attendance is <b>${pct.toFixed(1)}%</b> — below the 80% threshold.`),
+    lowSubs.length ? `🔻 Watch list (&lt;80%): <b>${lowSubs.map(x => esc(x.name)).join(", ")}</b>.` : (Tt ? `🛡️ All tracked subjects are currently at or above 80%.` : ""),
+    worstDay && worstDay.v > 0 ? `📆 Most missed classes fall on <b>${worstDay.l}days</b> (${worstDay.v} missed).` : "",
+    lowestSub && bestSub && lowestSub.c !== bestSub.c ? `📊 Range: <b>${esc(bestSub.name)}</b> (${bestSub.cv.pct.toFixed(0)}%) to <b>${esc(lowestSub.name)}</b> (${lowestSub.cv.pct.toFixed(0)}%).` : ""
+  ].filter(Boolean);
+
+  const trMode = S.ui.attTrend || "cum";
+  const rf = S.ui.attRecFilter || "all", rsub = S.ui.attRecSubj || "";
+  const allRecs = rows("Attendance").filter(r => r["Attendance ID"] && (!sem || String(r.Semester || "").trim() === sem))
+    .sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
+  const filtRecs = allRecs.filter(r => {
+    if (rsub && !sameCode(r["Subject Code"], rsub)) return false;
+    const s = norm(r.Status);
+    if (rf === "att") return isAtt(s);
+    if (rf === "abs") return !isAtt(s) && !s.includes("cancel");
+    if (rf === "can") return s.includes("cancel");
+    return true;
+  }).slice(0, 40);
+
+  return `<div class="att-page">
+    <div class="card att-toolbar">
+      <div class="att-tb-left">
+        <select id="asem" aria-label="Semester" style="width:auto">${semesters().map(s => `<option ${s === sem ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+        ${wk ? `<span class="pill acc">Week ${wk}</span>` : ""}
+        <span class="pill ${pct == null ? "" : pct < 80 ? "bad" : "ok"}">${pct == null ? "No records" : pct >= 80 ? "On track ≥ 80%" : "Below 80% target"}</span>
+      </div>
+      <div class="att-tb-right">
+        <div class="att-jumps">
+          <button type="button" class="btn sm" data-ajump="att-today">Today</button>
+          <button type="button" class="btn sm" data-ajump="att-subjects">Subjects</button>
+          <button type="button" class="btn sm" data-ajump="att-analytics">Analytics</button>
+          <button type="button" class="btn sm" data-ajump="att-records">History</button>
+        </div>
+        <button type="button" class="btn pri sm" id="aadd">＋ Add missed day</button>
+      </div>
+    </div>
+
+    <div class="att-kpis">
+      <div class="card att-kpi att-kpi-main">
+        ${attMiniRing(pct)}
+        <div>
+          <div class="tiny">OVERALL ATTENDANCE</div>
+          <div class="att-kval" style="color:${colr(pct)}">${pct == null ? "—" : pct.toFixed(1) + "%"}</div>
+          <div class="tiny">${P}/${Tt} attended${CN ? ` · ${CN} canceled` : ""}</div>
+        </div>
+      </div>
+      <div class="card att-kpi">
+        <div class="tiny">TODAY'S CLASSES</div>
+        <div class="att-kval">${today.length ? `${markedCnt}<span class="muted">/${today.length}</span>` : "0"}</div>
+        <div class="tiny">${today.length ? (unmarked.length ? `${unmarked.length} waiting to mark` : "All marked for today ✓") : "No classes today"}</div>
+      </div>
+      <div class="card att-kpi">
+        <div class="tiny">80% HEALTH</div>
+        <div class="att-kval" style="color:${lowSubs.length ? "var(--bad)" : Tt ? "var(--ok)" : "var(--tx2)"}">${lowSubs.length ? `${lowSubs.length} at risk` : Tt ? "All safe" : "—"}</div>
+        <div class="tiny">${safeSubs.length} subject${safeSubs.length === 1 ? "" : "s"} ≥ 80%${lowSubs.length ? ` · ${lowSubs.length} need recovery` : ""}</div>
+      </div>
+      <div class="card att-kpi">
+        <div class="tiny">WATCH / PATTERN</div>
+        <div class="att-kval" style="font-size:17px;line-height:1.25">${lowestSub ? `${esc(lowestSub.c)} · ${lowestSub.cv.pct.toFixed(0)}%` : "—"}</div>
+        <div class="tiny">${worstDay && worstDay.v > 0 ? `Most missed: ${worstDay.l} (${worstDay.v})` : "Zero missed classes 🎉"}</div>
+      </div>
+    </div>
+
+    <div class="att-main">
+      <div class="att-col">
+        <div class="card" id="att-today">
+          <div class="att-chead">
+            <div><h3>✍️ Today · ${esc(fmtD(now))}</h3>${wk ? `<div class="tiny">Semester Week ${wk}</div>` : ""}</div>
+            ${unmarked.length ? `<button type="button" class="btn sm ok" id="amarkall">✓ Mark all present</button>` : ""}
+          </div>
+          <div class="att-today-list">
+            ${today.map(a => {
+              const c = String(a.row["Subject Code"]).trim(), k = kind(a.row), m = recOn(todayStr(), c, k);
+              const ms = m ? norm(m.Status) : "", stAtt = m && isAtt(ms), stCan = m && ms.includes("cancel"), stAbs = m && !stAtt && !stCan;
+              return `<div class="att-titem ${m ? "marked" : ""}">
+                <div class="att-tinfo">
+                  <div class="row" style="gap:6px"><span class="att-tem">${KE[k]}</span><b class="tt">${esc(subjName(c))}</b>${pill(k)}</div>
+                  <div class="mt">${esc(fmtT(hm(a.t)))}${a.end ? "–" + esc(fmtT(a.end)) : ""}${a.row.Location ? " · 📍 " + esc(a.row.Location) : ""} ${m ? statusPill(m.Status) : `<span class="pill">Unmarked</span>`}</div>
+                </div>
+                <div class="att-seg" role="group" aria-label="Mark attendance">
+                  <button type="button" class="att-sbtn ok ${stAtt ? "on" : ""}" data-att="${esc(c)}|${k}|Attended" title="Attended">✅<span>Present</span></button>
+                  <button type="button" class="att-sbtn bad ${stAbs ? "on" : ""}" data-att="${esc(c)}|${k}|Not Attended" title="Absent">❌<span>Absent</span></button>
+                  <button type="button" class="att-sbtn mut ${stCan ? "on" : ""}" data-att="${esc(c)}|${k}|Canceled" title="Canceled">🚫<span>Canceled</span></button>
+                </div>
+              </div>`;
+            }).join("") || `<div class="empty">No lectures or practicals in today's timetable 🎉</div>`}
+          </div>
+          <div class="tiny" style="margin-top:10px">Tip: Marking 🚫 <b>Canceled</b> before a class automatically stops its Telegram reminders.</div>
+        </div>
+
+        <div class="att-skip-slot"></div>
+      </div>
+
+      <div class="att-col">
+        <div class="card" id="att-subjects">
+          <div class="att-chead">
+            <h3>📊 Subject health</h3>
+            <div class="seg2">
+              <button type="button" data-attsf="all" class="${sf === "all" ? "on" : ""}">All<i>${subList.length}</i></button>
+              <button type="button" data-attsf="low" class="${sf === "low" ? "on" : ""} ${lowSubs.length ? "warn" : ""}">&lt;80%<i>${lowSubs.length}</i></button>
+              <button type="button" data-attsf="safe" class="${sf === "safe" ? "on" : ""}">Safe<i>${safeSubs.length}</i></button>
+              ${subList.some(x => x.hasPrac) ? `<button type="button" data-attsf="prac" class="${sf === "prac" ? "on" : ""}">Labs</button>` : ""}
+            </div>
+          </div>
+          <div class="att-subj-list">
+            ${filtSubs.map(x => `<div class="att-scard ${x.cv.total && x.cv.pct < 80 ? "low" : ""}">
+              <div class="row" style="gap:8px;margin-bottom:4px">
+                <div class="tt sp">${esc(x.name)} <span class="tiny">(${esc(x.c)})</span></div>
+                <b style="color:${colr(x.cv.pct)}">${x.cv.pct == null ? "—" : x.cv.pct.toFixed(0) + "%"}</b>
+              </div>
+              ${attRow("L", x.l)}
+              ${x.hasPrac ? attRow("P", x.p) : ""}
+            </div>`).join("") || `<div class="empty">${subList.length ? "No subjects match this filter" : "No subjects for this semester"}</div>`}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="att-charts" id="att-analytics">
+      <div class="card">
+        <h3>🎯 Overview &amp; insights</h3>
+        <div class="row wrap" style="gap:18px;justify-content:center">${donut(parts, pct !== null ? pct.toFixed(0) + "%" : "—")}${legend(parts.map(p => ({ ...p, t: p.v })))}</div>
+        ${insights.length ? `<div class="insights">${insights.map(i => `<div>${i}</div>`).join("")}</div>` : ""}
+      </div>
+      <div class="card">
+        <h3>📊 Attendance by subject</h3>
+        ${splitSub.length ? bars(splitSub.map(x => ({ l: x.c, v: Math.round(x.p ?? 0), c: colr(x.p) })), { max: 100, ref: 80, fmt: v => v + "%" }) : `<div class="empty">Mark attendance to compare subjects</div>`}
+      </div>
+      <div class="card">
+        <div class="att-chead">
+          <h3>📈 Weekly trend</h3>
+          <div class="seg2">
+            <button type="button" data-atttr="cum" class="${trMode === "cum" ? "on" : ""}">Cumulative</button>
+            <button type="button" data-atttr="wk" class="${trMode === "wk" ? "on" : ""}">Per week</button>
+          </div>
+        </div>
+        ${trMode === "cum"
+          ? (cum.length ? lineChart(cum, { ref: 80 }) : `<div class="empty">Needs “Semester Week” data</div>`)
+          : (weekly.length ? bars(weekly, { max: 100, ref: 80, fmt: v => v + "%" }) : `<div class="empty">No weekly data yet</div>`)}
+      </div>
+      <div class="card">
+        <h3>🚫 Missed classes by weekday</h3>
+        ${recsNoCancel.length ? bars(missed, { fmt: v => v }) : `<div class="empty">No attendance data yet</div>`}
+      </div>
+    </div>
+
+    <div class="card" id="att-records">
+      <div class="att-chead">
+        <h3>🕘 Attendance history <span class="pill">${allRecs.length}</span></h3>
+        <div class="row wrap" style="gap:6px">
+          <div class="seg2">
+            <button type="button" data-attrf="all" class="${rf === "all" ? "on" : ""}">All</button>
+            <button type="button" data-attrf="att" class="${rf === "att" ? "on" : ""}">Present</button>
+            <button type="button" data-attrf="abs" class="${rf === "abs" ? "on" : ""}">Absent</button>
+            <button type="button" data-attrf="can" class="${rf === "can" ? "on" : ""}">Canceled</button>
+          </div>
+          <select id="afsub" style="width:auto;max-width:170px">
+            <option value="">All subjects</option>
+            ${subs.map(c => `<option value="${esc(c)}" ${sameCode(rsub, c) ? "selected" : ""}>${esc(subjName(c) || c)}</option>`).join("")}
+          </select>
+          <button type="button" class="btn sm" id="aadd2">＋ Add</button>
+        </div>
+      </div>
+      ${filtRecs.map(r => `<div class="item">
+        <div class="em">${KE[kind(r)]}</div>
+        <div class="bd"><div class="tt">${esc(subjName(r["Subject Code"]))}</div>
+        <div class="mt">${esc(fmtD(parseD(r.Date)))}${r["Semester Week"] ? " · Week " + esc(r["Semester Week"]) : ""} · ${pill(kind(r))} ${statusPill(r.Status)}</div></div>
+        <div class="acts"><button type="button" class="btn sm" data-aedit="${esc(r["Attendance ID"])}" title="Edit">✎</button><button type="button" class="btn sm" data-adel="${esc(r["Attendance ID"])}" title="Delete">🗑</button></div>
+      </div>`).join("") || `<div class="empty">No attendance records match this filter</div>`}
+    </div>
   </div>`;
 };
 function openAttForm(row) {
@@ -1925,97 +2148,217 @@ function openAttForm(row) {
   ok(form);
   if (!row) form.addEventListener("submit", e => {
     const d = form.elements.Date.value, c = form.elements["Subject Code"].value, k = form.elements.Type.value === "Practical" ? "P" : "L";
-    if (c && recOn(d, c, k)) { e.preventDefault(); e.stopImmediatePropagation(); toast("Already recorded for that day — edit it from Recent records"); } }, true);
+    if (c && recOn(d, c, k)) { e.preventDefault(); e.stopImmediatePropagation(); toast("Already recorded for that day — edit it from Attendance history"); } }, true);
 }
 BIND.attendance = () => {
   const re = () => { render.force = true; render(); };
-  $$("[data-at]").forEach(b => b.onclick = () => { S.ui.attTab = b.dataset.at; re(); });
+  const sem = () => S.ui.attSem || currentSem();
   $("#asem").onchange = e => { S.ui.attSem = e.target.value; re(); };
-  $$("[data-att]").forEach(b => b.onclick = () => { const [c, k, s] = b.dataset.att.split("|"); markAtt(c, k, s); toast(`${subjName(c)} · ${KL[k]}: ${s}`); });
+  $$("[data-ajump]").forEach(b => b.onclick = () => { const el = document.getElementById(b.dataset.ajump); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  $$("[data-attsf]").forEach(b => b.onclick = () => { S.ui.attSubjFilter = b.dataset.attsf; re(); });
+  $$("[data-atttr]").forEach(b => b.onclick = () => { S.ui.attTrend = b.dataset.atttr; re(); });
+  $$("[data-attrf]").forEach(b => b.onclick = () => { S.ui.attRecFilter = b.dataset.attrf; re(); });
+  if ($("#afsub")) $("#afsub").onchange = e => { S.ui.attRecSubj = e.target.value; re(); };
+  $$("[data-att]").forEach(b => b.onclick = () => { const [c, k, s] = b.dataset.att.split("|"); markAtt(c, k, s, todayStr(), sem()); toast(`${subjName(c)} · ${KL[k]}: ${s}`); });
+  if ($("#amarkall")) $("#amarkall").onclick = () => {
+    const seen = new Set();
+    const list = agenda(new Date()).filter(a => (a.kind === "lec" || a.kind === "extra") && a.row["Subject Code"]).filter(a => {
+      const key = String(a.row["Subject Code"]).trim().toUpperCase() + kind(a.row); return seen.has(key) ? false : (seen.add(key), true);
+    }).filter(a => !recOn(todayStr(), String(a.row["Subject Code"]).trim(), kind(a.row)));
+    if (!list.length) return;
+    list.forEach(a => markAtt(String(a.row["Subject Code"]).trim(), kind(a.row), "Attended", todayStr(), sem()));
+    toast(`✅ Marked ${list.length} class${list.length === 1 ? "" : "es"} present`);
+  };
   $$("[data-adel]").forEach(b => b.onclick = () => { if (confirm("Delete this record?")) del("Attendance", b.dataset.adel); });
   $$("[data-aedit]").forEach(b => b.onclick = () => openAttForm(rows("Attendance").find(r => r["Attendance ID"] === b.dataset.aedit)));
   if ($("#aadd")) $("#aadd").onclick = () => openAttForm();
+  if ($("#aadd2")) $("#aadd2").onclick = () => openAttForm();
 };
 
-// ═════════ 2. 🌱 GROW-PLANT FOCUS MODE ═════════
+// ═════════ 2. 🌱 GROW-PLANT FOCUS ENGINE ═════════
 const plantOn = () => S.settings.pomo.style === "plant" && T.st.mode === "focus";
-const WK = "uh_wilt";
-const stageOf = p => p < .08 ? "🌰 Planting the seed…" : p < .25 ? "🌱 Sprouting" : p < .5 ? "🌿 Growing strong" : p < .75 ? "🍃 Leafing out" : p < .97 ? "🌷 Budding…" : "🌸 In full bloom!";
+const WK = "uh_wilt", GK = "uh_garden", GMK = "uh_garden_meta";
+const SPECIES = {
+  auto: { ico: "✨", name: "Auto", desc: "Adapts to duration" },
+  blossom: { ico: "🌸", name: "Cherry Blossom", desc: "Soft spring bloom" },
+  sunflower: { ico: "🌻", name: "Sunflower", desc: "Radiant golden head" },
+  lotus: { ico: "🪷", name: "Sacred Lotus", desc: "Serene water bloom" },
+  bonsai: { ico: "🌳", name: "Ancient Bonsai", desc: "Deep-work canopy" },
+  pine: { ico: "🌲", name: "Alpine Pine", desc: "Steady evergreen" },
+  succulent: { ico: "🌵", name: "Desert Succulent", desc: "Resilient rosette" }
+};
+function resolveSpecies(sp, mins = 25) {
+  if (sp && sp !== "auto" && SPECIES[sp]) return sp;
+  return mins >= 45 ? "bonsai" : mins >= 25 ? "blossom" : "pine";
+}
+function stageOf(p, sp) {
+  if (p <= 0.005) return "🌰 Seed nestled — press ▶ to plant";
+  if (p < 0.10) return "🌰 Germinating underground…";
+  if (p < 0.28) return "🌱 Tender sprout emerging";
+  if (p < 0.55) return "🌿 Growing strong & steady";
+  if (p < 0.80) return sp === "bonsai" || sp === "pine" ? "🌲 Branching out" : "🍃 Leafing out";
+  if (p < 0.97) return sp === "bonsai" || sp === "pine" ? "🌳 Filling the canopy…" : "🌷 Budding beautifully…";
+  return `${(SPECIES[sp] || SPECIES.blossom).ico} Full bloom achieved!`;
+}
 
-function plantSVG(p) {
-  const g = (a, b) => Math.min(1, Math.max(0, (p - a) / (b - a))), base = 194, H = 10 + 132 * Math.pow(p, .85), top = base - H, f = n => n.toFixed(1);
-  let s = `<svg viewBox="0 0 200 240" role="img" aria-label="Growing plant"><circle cx="100" cy="120" r="${64 + p * 28}" fill="#34d399" fill-opacity="${(.05 + .09 * p).toFixed(3)}"/>`
-    + `<path d="M62 198h76l-9 36H71z" fill="#c9693f"/><rect x="56" y="190" width="88" height="13" rx="6" fill="#e0825a"/><ellipse cx="100" cy="192" rx="38" ry="5" fill="#4a3322"/>`;
-  if (p < .07) s += `<ellipse cx="100" cy="190" rx="10" ry="4" fill="#6b4a30"/>`;
-  s += `<path d="M100 ${base} C90 ${f(base - H * .35)} 110 ${f(base - H * .7)} 100 ${f(top)}" stroke="#2fb67a" stroke-width="${f(3 + p * 4)}" fill="none" stroke-linecap="round"/>`;
-  for (let k = 0; k < 6; k++) {
-    const sz = g(.1 + k * .11, .26 + k * .11); if (sz <= 0) continue;
-    const side = k % 2 ? 1 : -1, y = base - H * (.2 + .13 * k), sc = sz * (1 - k * .05);
-    s += `<g transform="translate(100 ${f(y)}) scale(${(side * sc).toFixed(3)} ${sc.toFixed(3)}) rotate(-25)"><path d="M0 0C14-20 44-18 54 0 40 16 14 14 0 0Z" fill="${k % 2 ? "#3ecf8e" : "#27a971"}"/></g>`;
+function plantSVG(p, sp = "blossom", opts = {}) {
+  p = Math.min(1, Math.max(0, Number(p) || 0));
+  sp = resolveSpecies(sp, Math.round((T.st.total || T.dur("focus")) / 60));
+  const g = (a, b) => Math.min(1, Math.max(0, (p - a) / (b - a)));
+  const f = n => n.toFixed(1);
+  const bg = opts.bgGlow !== false;
+  const base = 186;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 240" role="img" aria-label="Growing ${SPECIES[sp]?.name || "plant"}">`;
+  if (bg) s += `<circle cx="110" cy="118" r="${f(62 + p * 32)}" fill="#34d399" fill-opacity="${(0.05 + 0.10 * p).toFixed(3)}"/>`;
+
+  // Planter pot (lotus uses a serene shallow stone bowl; others use glazed terracotta)
+  if (sp === "lotus") {
+    s += `<ellipse cx="110" cy="214" rx="56" ry="12" fill="#233246"/><path d="M54 190 Q110 202 166 190 L154 214 Q110 226 66 214 Z" fill="#3b536b"/>`
+      + `<ellipse cx="110" cy="190" rx="56" ry="11" fill="#1e3a52"/><ellipse cx="110" cy="190" rx="48" ry="8" fill="#22718f" fill-opacity="0.75"/>`
+      + `<ellipse cx="94" cy="191" rx="22" ry="5" fill="#2fb67a" fill-opacity="0.85"/><ellipse cx="128" cy="192" rx="16" ry="4" fill="#3ecf8e" fill-opacity="0.75"/>`;
+  } else {
+    s += `<ellipse cx="110" cy="228" rx="44" ry="7" fill="#000000" fill-opacity="0.28"/>`
+      + `<path d="M72 192 L148 192 L138 227 L82 227 Z" fill="#b85c38"/>`
+      + `<path d="M72 192 L106 192 L102 227 L82 227 Z" fill="#c96b45" fill-opacity="0.45"/>`
+      + `<rect x="65" y="182" width="90" height="13" rx="6" fill="#d97d54"/>`
+      + `<ellipse cx="110" cy="185" rx="39" ry="5" fill="#3d2817"/>`;
   }
-  const bl = g(.7, 1);
-  if (bl > 0) {
-    s += `<g transform="translate(100 ${f(top)}) scale(${(.35 + .65 * bl).toFixed(3)})">`;
-    if (p < .94) s += `<ellipse rx="9" ry="13" cy="-9" fill="#ff8fb3"/><path d="M-10-3Q0 8 10-3" fill="#2fb67a"/>`;
-    else { for (let i = 0; i < 8; i++) s += `<ellipse rx="8" ry="17" cy="-17" fill="#ff8fb3" transform="rotate(${i * 45})"/>`; s += `<circle r="9" fill="#ffd166"/>`; }
-    s += "</g>";
+
+  // Dormant seed at p === 0..0.09
+  if (p < 0.09) {
+    const mound = Math.max(0.4, 1 - p * 4);
+    s += `<ellipse cx="110" cy="${f(base)}" rx="${f(11 * mound)}" ry="${f(4.5 * mound)}" fill="#5c3e26"/>`;
+    if (p === 0) s += `<ellipse cx="110" cy="${f(base - 2)}" rx="5.5" ry="3.8" fill="#a97c50"/><path d="M107 ${f(base - 2)} Q110 ${f(base - 5)} 113 ${f(base - 2)}" stroke="#d4a775" stroke-width="1.2" fill="none"/>`;
+  }
+
+  if (p > 0.01) {
+    const grow = Math.pow(p, 0.86);
+    if (sp === "succulent") {
+      // Rosette succulent petals growing radially
+      const rings = 3, sc = 0.25 + 0.85 * grow;
+      s += `<g transform="translate(110 180) scale(${f(sc)})">`;
+      for (let r = 0; r < rings; r++) {
+        const cnt = 6 + r * 2, rad = 36 - r * 9, col = r === 0 ? "#1f8a70" : r === 1 ? "#2fb67a" : "#5eead4";
+        const vis = g(r * 0.18, 0.45 + r * 0.22);
+        if (vis <= 0) continue;
+        for (let i = 0; i < cnt; i++) {
+          const ang = (i * 360 / cnt) + r * 22;
+          s += `<g transform="rotate(${f(ang)}) scale(${f(vis)})"><path d="M0 0 C-10 -16 -9 -${rad} 0 -${rad + 8} C9 -${rad} 10 -16 0 0Z" fill="${col}" stroke="#0f5132" stroke-opacity="0.25" stroke-width="1"/></g>`;
+        }
+      }
+      const fl = g(0.75, 1);
+      if (fl > 0) s += `<g transform="translate(0 -14) scale(${f(fl)})"><circle r="7" fill="#fb7185"/><circle r="3.5" fill="#fde047"/></g>`;
+      s += `</g>`;
+    } else if (sp === "pine") {
+      const H = 12 + 126 * grow, top = base - H;
+      s += `<path d="M107 ${base} L109 ${f(top + 8)} L111 ${f(top + 8)} L113 ${base} Z" fill="#6d4c3d"/>`;
+      const tiers = 5;
+      for (let t = 0; t < tiers; t++) {
+        const tv = g(0.08 + t * 0.14, 0.34 + t * 0.14); if (tv <= 0) continue;
+        const y = base - H * (0.20 + t * 0.16), w = (46 - t * 6.5) * tv, h = (32 - t * 3) * tv;
+        const col = t % 2 ? "#22a06b" : "#197e56";
+        s += `<path d="M110 ${f(y - h)} L${f(110 - w)} ${f(y + 6)} Q110 ${f(y + 12)} ${f(110 + w)} ${f(y + 6)} Z" fill="${col}"/>`;
+      }
+      const star = g(0.88, 1);
+      if (star > 0) s += `<circle cx="110" cy="${f(top - 4)}" r="${f(5 * star)}" fill="#fde047"/><circle cx="110" cy="${f(top - 4)}" r="${f(9 * star)}" fill="#fde047" fill-opacity="0.25"/>`;
+    } else if (sp === "bonsai") {
+      const H = 12 + 114 * grow, top = base - H;
+      s += `<path d="M110 ${base} C94 ${f(base - H * 0.32)} 124 ${f(base - H * 0.65)} 106 ${f(top + 14)}" stroke="#6b4a35" stroke-width="${f(4 + p * 8)}" fill="none" stroke-linecap="round"/>`;
+      if (p > 0.3) {
+        const b1 = g(0.3, 0.65), b2 = g(0.45, 0.8);
+        s += `<path d="M104 ${f(base - H * 0.45)} Q80 ${f(base - H * 0.56)} ${f(104 - 30 * b1)} ${f(base - H * 0.62)}" stroke="#6b4a35" stroke-width="${f(3 + b1 * 3)}" fill="none" stroke-linecap="round"/>`;
+        if (b2 > 0) s += `<path d="M112 ${f(base - H * 0.62)} Q134 ${f(base - H * 0.72)} ${f(112 + 28 * b2)} ${f(base - H * 0.76)}" stroke="#6b4a35" stroke-width="${f(2.5 + b2 * 2.5)}" fill="none" stroke-linecap="round"/>`;
+      }
+      const pads = [[74, base - H * 0.65, 28, 0.35], [140, base - H * 0.78, 25, 0.52], [108, top + 6, 36, 0.65]];
+      pads.forEach(([cx, cy, r, a], idx) => {
+        const sc = g(a, Math.min(1, a + 0.32)); if (sc <= 0) return;
+        s += `<g transform="translate(${f(cx)} ${f(cy)}) scale(${f(sc)})">`
+          + `<ellipse cx="-8" cy="3" rx="${f(r * 0.78)}" ry="${f(r * 0.48)}" fill="#1e8f61"/>`
+          + `<ellipse cx="8" cy="2" rx="${f(r * 0.74)}" ry="${f(r * 0.46)}" fill="#27a971"/>`
+          + `<ellipse cx="0" cy="-4" rx="${f(r * 0.86)}" ry="${f(r * 0.52)}" fill="${idx === 2 ? "#34d399" : "#2fb67a"}"/>`
+          + `</g>`;
+      });
+    } else {
+      // Stem + leaves + bloom (blossom, sunflower, lotus)
+      const H = 10 + 126 * grow, top = base - H;
+      const stemCol = sp === "lotus" ? "#2fb67a" : "#28a86e";
+      s += `<path d="M110 ${base} C100 ${f(base - H * 0.36)} 120 ${f(base - H * 0.68)} 110 ${f(top)}" stroke="${stemCol}" stroke-width="${f(2.6 + p * 3.8)}" fill="none" stroke-linecap="round"/>`;
+      const leafCount = sp === "lotus" ? 2 : 6;
+      for (let k = 0; k < leafCount; k++) {
+        const sz = g(0.10 + k * 0.11, 0.28 + k * 0.11); if (sz <= 0) continue;
+        const side = k % 2 ? 1 : -1, y = base - H * (0.20 + 0.12 * k), sc = sz * (1 - k * 0.04);
+        s += `<g transform="translate(110 ${f(y)}) scale(${(side * sc).toFixed(3)} ${sc.toFixed(3)}) rotate(-24)"><path d="M0 0C14-20 44-18 54 0 40 16 14 14 0 0Z" fill="${k % 2 ? "#3ecf8e" : "#27a971"}"/></g>`;
+      }
+      const bl = g(0.66, 1);
+      if (bl > 0) {
+        s += `<g transform="translate(110 ${f(top)}) scale(${(0.32 + 0.68 * bl).toFixed(3)})">`;
+        if (sp === "sunflower") {
+          const pts = p < 0.90 ? 8 : 14;
+          for (let i = 0; i < pts; i++) s += `<ellipse rx="5.5" ry="18" cy="-19" fill="${i % 2 ? "#fbbf24" : "#f59e0b"}" transform="rotate(${i * (360 / pts)})"/>`;
+          s += `<circle r="11" fill="#5c3a21"/><circle r="7.5" fill="#7c4d2b"/>`;
+        } else if (sp === "lotus") {
+          for (let i = -2; i <= 2; i++) s += `<ellipse rx="9" ry="20" cy="-16" fill="${Math.abs(i) === 2 ? "#f472b6" : "#fda4af"}" fill-opacity="0.92" transform="rotate(${i * 22 * bl})"/>`;
+          s += `<ellipse rx="7" ry="17" cy="-15" fill="#fff1f2" fill-opacity="0.85"/><circle cy="-6" r="4" fill="#fde047"/>`;
+        } else {
+          // Cherry Blossom
+          if (p < 0.92) {
+            s += `<ellipse rx="9" ry="14" cy="-10" fill="#ff8fb3"/><path d="M-10-3Q0 8 10-3" fill="#2fb67a"/>`;
+          } else {
+            for (let i = 0; i < 6; i++) s += `<ellipse rx="9" ry="18" cy="-18" fill="#ff9ebb" transform="rotate(${i * 60})"/>`;
+            for (let i = 0; i < 6; i++) s += `<ellipse rx="5.5" ry="12" cy="-13" fill="#fbcfe8" transform="rotate(${i * 60 + 30})"/>`;
+            s += `<circle r="7.5" fill="#ffd166"/>`;
+          }
+        }
+        s += `</g>`;
+      }
+    }
+    if (p >= 0.96) {
+      s += `<circle cx="70" cy="64" r="2.2" fill="#fde047" fill-opacity="0.8"/><circle cx="152" cy="76" r="2.5" fill="#5eead4" fill-opacity="0.75"/><circle cx="144" cy="48" r="1.8" fill="#fda4af" fill-opacity="0.85"/>`;
+    }
   }
   return s + "</svg>";
 }
-// The garden keeps its OWN record of planted sessions (uh_garden = session IDs), so plants survive a sync even if the
-// sheet / server does not give the "Note" column back. A plant = a focus row with the 🌱 note OR a remembered ID.
-const GK = "uh_garden";
+
 function plants() {
   const ids = new Set((load(GK, []) || []).map(String));
   return rows("Pomodoro").filter(r => norm(r.Type) === "focus" && (/plant/i.test(String(r.Note || "")) || ids.has(String(r.ID))))
     .sort((a, b) => (String(b.Date) + String(b["Start Time"])).localeCompare(String(a.Date) + String(a["Start Time"])));
 }
-window.UniGarden = { count: () => plants().length };
-function garden() {
-  const pl = plants(), w = (load(WK, []) || []), em = m => m >= 45 ? "🌳" : m >= 25 ? "🌸" : "🌱";
-  return `<div class="card gardencard"><h3>🪴 My garden<span class="sp"></span><span class="tiny">${pl.length} grown · ${w.length} 🥀 withered</span>${w.length ? `<button class="btn sm" id="gclear" title="Clear the withered counter">🧹</button>` : ""}</h3>${pl.length
-    ? `<div class="garden">${pl.slice(0, 60).map(r => `<span title="${esc(fmtD(parseD(r.Date)))} · ${esc(r.Minutes)} min">${em(Number(r.Minutes) || 0)}</span>`).join("")}</div>
-       <div class="tiny" style="margin-top:8px">🌱 under 25 min · 🌸 25–44 min · 🌳 45+ min${pl.length > 60 ? ` · showing latest 60` : ""}</div>`
-    : `<div class="empty">Switch to 🌱 Grow plant and finish a session to plant your first flower</div>`}</div>`;
-}
-
-const _vf = VIEWS.focus;
-VIEWS.focus = () => {
-  const on = plantOn(), sty = S.settings.pomo.style === "plant";
-  const sw = `<div class="styleSw"><button data-pstyle="timer" class="${sty ? "" : "on"}">⏱ Timer</button><button data-pstyle="plant" class="${sty ? "on" : ""}">🌱 Grow plant</button></div>`;
-  return _vf().replace('<div class="modes">', () => sw + '<div class="modes">')
-    .replace('class="card timercard', () => 'class="card timercard' + (on ? " plant" : ""))
-    .replace('<div class="lbl">', () => '<div class="plantbox" id="plantbox"></div><div class="lbl">')
-    .replace('<div class="tctl">', () => '<div class="stage" id="pstage"></div><div class="tctl">')
-    .replace('<div class="card"><h3>📈 Last 7 days', () => garden() + '<div class="card"><h3>📈 Last 7 days');
+const activePlantSpecies = () => resolveSpecies(S.settings.pomo.species || "auto", Math.round((T.st.total || T.dur("focus")) / 60));
+window.UniPlant = {
+  svg: plantSVG, stage: stageOf, species: SPECIES, resolve: resolveSpecies, activeSpecies: activePlantSpecies,
+  progress: () => { const tot = T.st.total || T.dur("focus"); return Math.min(1, Math.max(0, 1 - T.left() / tot)); }
 };
-const _bf = BIND.focus;
-BIND.focus = () => { _bf(); $$("[data-pstyle]").forEach(b => b.onclick = () => { S.settings.pomo.style = b.dataset.pstyle; persistSettings(); render.force = true; render(); });
-  const gc = $("#gclear"); if (gc) gc.onclick = () => { if (confirm("Clear the 🥀 withered counter?")) { save(WK, []); render.force = true; render(); } }; };
+window.UniGarden = { count: () => plants().length, meta: () => load(GMK, {}) || {}, species: SPECIES };
 
 // zen overlay gets its own plant
 $("#zentime").insertAdjacentHTML("beforebegin", '<div class="plantbox zp" id="zenplant"></div>');
 
-// grow the plant on every tick; hide the clock everywhere while growing
+// grow the plant on every tick
 const _tk = tick;
 tick = () => {
   _tk();
-  const on = plantOn(); document.body.classList.toggle("plantmode", on);
+  const on = plantOn();
+  document.body.classList.toggle("plantmode", on);
+  document.body.classList.toggle("plant-hideclock", on && !!S.settings.pomo.hidePlantClock);
   if (!on) return;
-  document.title = "🌱 Growing — UniHelp";
-  const p = Math.min(1, Math.max(0, 1 - T.left() / (T.st.total || T.dur("focus")))), key = String(Math.round(p * 300)), lb = stageOf(p);
-  [$("#plantbox"), $("#zenplant")].forEach(b => { if (b && b.dataset.p !== key) { b.dataset.p = key; b.innerHTML = plantSVG(p); } });
+  const sp = activePlantSpecies();
+  const p = T.st.running || T.st.remaining != null ? Math.min(1, Math.max(0, 1 - T.left() / (T.st.total || T.dur("focus")))) : 0;
+  const key = `${sp}:${Math.round(p * 300)}`, lb = stageOf(p, sp);
+  document.title = T.st.running ? `${fmtClock(T.left())} · 🌱 Growing — UniHelp` : "🌱 Grow Plant — UniHelp";
+  [$("#plantbox"), $("#zenplant")].forEach(b => { if (b && b.dataset.p !== key) { b.dataset.p = key; b.innerHTML = plantSVG(p, sp); } });
   [$("#pstage"), $("#zenmode")].forEach(e => { if (e && e.textContent !== lb) e.textContent = lb; });
 };
 const _um = updMini;
-updMini = () => { _um(); const m = $("#minitimer"); if (plantOn() && m.style.display !== "none") m.textContent = "🌱 Growing" + (T.st.running ? "…" : " ❚❚"); };
+updMini = () => { _um(); const m = $("#minitimer"); if (plantOn() && m.style.display !== "none") m.textContent = `🌱 ${fmtClock(T.left())}${T.st.running ? "" : " ❚❚"}`; };
 const _nf = notify;
-notify = (t, b) => _nf(plantOn() ? "🌸 Your plant is fully grown!" : t, b);
+notify = (t, b) => _nf(plantOn() ? `${(SPECIES[activePlantSpecies()] || SPECIES.blossom).ico} Your plant is in full bloom!` : t, b);
 const _qu = queue;
 queue = op => {
   if (op.type === "pomodoro" && S.settings.pomo.style === "plant" && op.row) {
     op.row.Note = "🌱 Plant";
     const g = load(GK, []) || []; g.push(String(op.row.ID)); save(GK, g.slice(-500));
+    const gm = load(GMK, {}) || {}; gm[String(op.row.ID)] = resolveSpecies(S.settings.pomo.species || "auto", Number(op.row.Minutes) || 25); save(GMK, gm);
   }
   return _qu(op);
 };
@@ -2033,44 +2376,63 @@ render.force = true; render();
 })();
 ;
 /* ═════════════════ pip.js ═════════════════ */
-/* UniHelp add-on (loads after v6.js): 🗗 floating circle window (Picture-in-Picture) for the Pomodoro
- * timer or the growing plant.  👁 VIEW ONLY — the pop-out can never start / pause / reset the timer.
- * (Clicks, keys, media keys and the browser's own PiP play/pause button are all ignored; pause from the app's ▶/❚❚ button.)
- * Desktop Chrome/Edge: small always-on-top window.  Android / other browsers: circle video Picture-in-Picture. */
+/* UniHelp add-on: 🗗 floating circle window (Picture-in-Picture) for the Pomodoro
+ * timer or the growing plant.  👁 VIEW ONLY — the pop-out can never start / pause / reset the timer. */
 (() => {
 "use strict";
 const PIP = { win: null, video: null, canvas: null, iv: null };
 const MS_ACTIONS = ["play", "pause", "stop", "seekbackward", "seekforward", "previoustrack", "nexttrack"];
 const isPlant = () => S.settings.pomo.style === "plant" && T.st.mode === "focus";
+const PIP_THEMES = {
+  midnight: { bg1: "#1b2244", bg2: "#0a0e1c", outer: "#05070d", focus: "#ff7a66", brk: "#2dd4bf", plant: "#34d399" },
+  forest:   { bg1: "#112b22", bg2: "#06110d", outer: "#040a07", focus: "#34d399", brk: "#5eead4", plant: "#4ade80" },
+  ocean:    { bg1: "#0e293d", bg2: "#05111c", outer: "#030910", focus: "#22d3ee", brk: "#38bdf8", plant: "#2dd4bf" },
+  espresso: { bg1: "#2d1f16", bg2: "#120c08", outer: "#090604", focus: "#f59e0b", brk: "#34d399", plant: "#a3e635" },
+  slate:    { bg1: "#252932", bg2: "#0f1116", outer: "#08090c", focus: "#e2e8f0", brk: "#94a3b8", plant: "#34d399" }
+};
 
-// the plant picture is read from the SVG the app already keeps up to date (zen overlay)
 let plantImg = null, plantKey = null;
 function plantImage() {
-  const z = document.querySelector("#zenplant");
-  if (!z || !z.firstElementChild) return plantImg;
-  const k = z.dataset.p;
+  const up = window.UniPlant;
+  if (!up) return plantImg;
+  const sp = up.activeSpecies();
+  const p = T.st.running || T.st.remaining != null ? up.progress() : 0;
+  const k = `${sp}:${Math.round(p * 300)}`;
   if (k !== plantKey) {
     plantKey = k;
-    const im = new Image(); im.onload = () => { plantImg = im; };
-    im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(z.innerHTML.replace(/<circle[^>]*fill="#34d399"[^>]*\/>/, "").replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '));
+    const svg = up.svg(p, sp, { bgGlow: false });
+    const im = new Image();
+    im.onload = () => { plantImg = im; if (PIP.canvas) draw(PIP.canvas); };
+    im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   }
   return plantImg;
 }
 
 function draw(c) {
   const W = c.width, R = W / 2, ctx = c.getContext("2d");
+  const th = PIP_THEMES[S.settings.pomo.theme] || PIP_THEMES.midnight;
   const left = T.left(), total = T.st.total || T.dur(T.st.mode), p = Math.min(1, Math.max(0, 1 - left / total));
-  const plant = isPlant(), col = plant ? "#34d399" : T.st.mode === "focus" ? "#ff7a66" : "#2dd4bf";
-  ctx.clearRect(0, 0, W, W); ctx.fillStyle = "#05070d"; ctx.fillRect(0, 0, W, W);
-  if (plant) {   // 🌱 only the growing plant — no circle, no ring, no time
-    const im = plantImage(); if (im) { const h = W * .94, w = h * 200 / 240; ctx.drawImage(im, R - w / 2, W * .03, w, h); }
-    if (!T.st.running) { ctx.fillStyle = "rgba(5,7,13,.72)"; ctx.beginPath(); ctx.arc(W * .86, W * .12, W * .075, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#e9edf7"; ctx.font = `600 ${W * .07}px system-ui,sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("❚❚", W * .86, W * .12 + 1); }
+  const plant = isPlant(), col = plant ? th.plant : T.st.mode === "focus" ? th.focus : th.brk;
+  ctx.clearRect(0, 0, W, W); ctx.fillStyle = th.outer; ctx.fillRect(0, 0, W, W);
+  if (plant) {
+    ctx.save(); ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
+    const g = ctx.createRadialGradient(R, R * .65, W * .04, R, R, R);
+    g.addColorStop(0, th.bg1); g.addColorStop(1, th.bg2); ctx.fillStyle = g; ctx.fillRect(0, 0, W, W);
+    ctx.restore();
+    ctx.lineWidth = W * .032; ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255,255,255,.10)"; ctx.beginPath(); ctx.arc(R, R, R - W * .035, 0, Math.PI * 2); ctx.stroke();
+    if (p > 0) { ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(R, R, R - W * .035, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2); ctx.stroke(); }
+    const im = plantImage();
+    if (im) { const h = W * .82, w = h * 220 / 240; ctx.drawImage(im, R - w / 2, W * .08, w, h); }
+    if (!T.st.running) {
+      ctx.fillStyle = "rgba(5,7,13,.75)"; ctx.beginPath(); ctx.arc(W * .84, W * .15, W * .075, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#e9edf7"; ctx.font = `600 ${W * .065}px system-ui,sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("❚❚", W * .84, W * .15 + 1);
+    }
     return;
   }
   ctx.save(); ctx.beginPath(); ctx.arc(R, R, R - 4, 0, Math.PI * 2); ctx.clip();
   const g = ctx.createRadialGradient(R, R * .7, W * .05, R, R, R);
-  g.addColorStop(0, "#1b2244"); g.addColorStop(1, "#0a0e1c"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, W);
+  g.addColorStop(0, th.bg1); g.addColorStop(1, th.bg2); ctx.fillStyle = g; ctx.fillRect(0, 0, W, W);
   ctx.restore();
   ctx.lineWidth = W * .045; ctx.lineCap = "round";
   ctx.strokeStyle = "rgba(255,255,255,.13)"; ctx.beginPath(); ctx.arc(R, R, R - W * .04, 0, Math.PI * 2); ctx.stroke();
@@ -2090,16 +2452,15 @@ async function openDoc() {
     canvas{width:min(100vw,100vh);height:min(100vw,100vh);border-radius:50%;display:block}</style>`);
   const c = w.document.createElement("canvas"); c.width = c.height = 360;
   w.document.body.append(c);
-  // 👁 view only: nothing in this window can be focused, clicked or typed into
   try { w.document.body.inert = true; } catch { }
   ["keydown", "keyup", "keypress", "click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup", "contextmenu", "auxclick", "touchstart", "wheel"]
     .forEach(t => w.addEventListener(t, ev => { ev.preventDefault(); ev.stopImmediatePropagation(); }, { capture: true, passive: false }));
-  PIP.win = w; PIP.canvas = c; PIP.iv = w.setInterval(loop, 250);   // runs in the PiP window → never throttled
+  PIP.win = w; PIP.canvas = c; PIP.iv = w.setInterval(loop, 250);
   w.addEventListener("pagehide", () => close(true));
   loop();
 }
 async function openVideo() {
-  const c = document.createElement("canvas"); c.width = c.height = 160; draw(c);
+  const c = document.createElement("canvas"); c.width = c.height = 240; draw(c);
   const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = c.captureStream(10);
   v.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
   document.body.appendChild(v); await v.play();
@@ -2107,8 +2468,6 @@ async function openVideo() {
   else if (v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode("picture-in-picture")) v.webkitSetPresentationMode("picture-in-picture");
   else { v.remove(); throw new Error("not supported"); }
   v.addEventListener("leavepictureinpicture", () => close(true));
-  // 👁 view only: the browser's PiP ▶/❚❚ button and keyboard media keys are swallowed — they must never touch the timer.
-  // (If the browser still pauses the picture, it is resumed at once so the view keeps moving.)
   v.addEventListener("pause", () => { if (PIP.video === v) v.play().catch(() => { }); });
   try { navigator.mediaSession.metadata = new MediaMetadata({ title: "UniHelp Focus", artist: "View only" }); navigator.mediaSession.playbackState = "playing"; } catch { }
   MS_ACTIONS.forEach(a => { try { navigator.mediaSession.setActionHandler(a, () => { }); } catch { } });
@@ -2124,7 +2483,7 @@ function close(fromEvent) {
 }
 async function toggle(ev) {
   if (PIP.canvas) { close(); toast("Floating timer closed"); return; }
-  const hasDoc = "documentPictureInPicture" in window, wantDoc = hasDoc && ev && ev.shiftKey;   // Shift+click = small always-on-top window (shows the browser's site bar)
+  const hasDoc = "documentPictureInPicture" in window, wantDoc = hasDoc && ev && ev.shiftKey;
   try {
     if (wantDoc) await openDoc();
     else { try { await openVideo(); } catch (e) { close(true); if (hasDoc) await openDoc(); else throw e; } }
@@ -2133,26 +2492,14 @@ async function toggle(ev) {
 }
 window.UniPip = { toggle, draw };
 
-// ── button + shortcut on the Focus page (nothing else is changed)
-const _vf = VIEWS.focus;
-VIEWS.focus = () => _vf().replace('<button class="btn sm" id="tzen"', () => '<button class="btn sm" id="tpip" title="Floating circle, view only (P) · Shift+click = small always-on-top window">🗗 Pop-out</button><button class="btn sm" id="tzen"');
-const _bf = BIND.focus;
-BIND.focus = () => { _bf(); const b = $("#tpip"); if (b) b.onclick = e => toggle(e); };
 document.addEventListener("keydown", e => {
-  if ((e.key === "p" || e.key === "P") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && route() === "focus" && !e.target.closest("input,textarea,select") && !$("#modal").classList.contains("on")) toggle(e);
+  if ((e.key === "p" || e.key === "P") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && route() === "focus" && !e.target.closest("input,textarea,select,[contenteditable]") && !$("#modal").classList.contains("on")) toggle(e);
 });
 render.force = true; render();
 })();
 ;
 /* ═════════════════ focus.js ═════════════════ */
-/* UniHelp add-on (loads after pip.js): 🎓 FOCUS STUDIO
- *  1) 🛡 Accident-proof timer — ▶/❚❚, reset, skip and mode buttons answer to a real mouse/touch click only
- *     (Space / Enter on a focused button, double-taps and stray keys can no longer pause or reset a session).
- *  2) 🎓 Study methods (25/5 · 50/10 · 90/20 · 15/3) with "best for / why it works"
- *  3) 🎯 Plan this session: goal + study technique (active recall, Feynman, practice questions …) with how-to steps
- *  4) 🧭 Live coach line (warm-up → deep focus → wrap-up) · ☕ Break lab (box breathing + learning-science facts)
- *  5) 🅿 Distraction parking lot · 🪞 Reflection after each session → 📓 Study journal
- *  6) 🏅 Level / XP and badges (worked out from your existing sessions)
+/* UniHelp Focus Studio — clean, non-duplicate, themeable focus & learning system.
  * Local-only data (this device): uh_fx. Nothing else in the app is changed. */
 (() => {
 "use strict";
@@ -2163,7 +2510,14 @@ if (!Array.isArray(fx.parking)) fx.parking = [];
 if (!Array.isArray(fx.journal)) fx.journal = [];
 const saveFx = () => save(FXK, fx);
 
-// ═════════ content ═════════
+const FOCUS_THEMES = {
+  midnight: { name: "Midnight", dot: "#5aa2ff", desc: "Cobalt & Coral" },
+  forest:   { name: "Botanical", dot: "#34d399", desc: "Moss & Sage" },
+  ocean:    { name: "Oceanic", dot: "#22d3ee", desc: "Abyssal Teal" },
+  espresso: { name: "Espresso", dot: "#f59e0b", desc: "Warm Amber" },
+  slate:    { name: "Slate", dot: "#cbd5e1", desc: "Minimalist" }
+};
+
 const METHODS = {
   classic: { ico: "🍅", name: "Pomodoro", f: 25, s: 5, l: 15, best: "starting a task, reading, light revision",
     why: "A short finish line makes starting easy, and regular breaks keep your attention fresh." },
@@ -2206,7 +2560,6 @@ const BREATH = ["Breathe in…", "Hold…", "Breathe out…", "Hold…"];
 const LEVELS = [{ at: 0, n: "Seedling", e: "🌱" }, { at: 60, n: "Sprout", e: "🌿" }, { at: 180, n: "Learner", e: "📖" }, { at: 420, n: "Scholar", e: "🎓" },
   { at: 900, n: "Expert", e: "🧠" }, { at: 1800, n: "Master", e: "🏆" }, { at: 3600, n: "Sage", e: "🌳" }];
 
-// ═════════ helpers ═════════
 const focusRows = () => rows("Pomodoro").filter(r => norm(r.Type) === "focus");
 const totalMin = () => focusRows().reduce((a, r) => a + (Number(r.Minutes) || 0), 0);
 const idle = () => !T.st.running && T.st.remaining == null;
@@ -2219,8 +2572,8 @@ const redraw = () => { render.force = true; render(); };
 let lastTap = 0;
 const tap = fn => function (e) {
   try { if (e && e.currentTarget && e.currentTarget.blur) e.currentTarget.blur(); } catch { }
-  if (e && e.detail === 0) return;                       // Space / Enter / programmatic click → ignored
-  const now = Date.now(); if (now - lastTap < 450) return; // accidental double-tap / double-click → ignored
+  if (e && e.detail === 0) return;
+  const now = Date.now(); if (now - lastTap < 450) return;
   lastTap = now; return fn.call(this, e);
 };
 function guard(what, fn) {
@@ -2232,7 +2585,6 @@ function guard(what, fn) {
 }
 $("#zenplay").onclick = tap(() => T.toggle());
 
-// ═════════ live coach ═════════
 function coachText() {
   const st = T.st, started = st.running || st.remaining != null, p = Math.min(1, Math.max(0, 1 - T.left() / (st.total || T.dur(st.mode))));
   if (st.mode !== "focus") {
@@ -2240,26 +2592,40 @@ function coachText() {
     return ["👀 20-20-20: look at something 6 m away for 20 seconds.", "🚶 Stand up and stretch your neck, shoulders and wrists.",
       "💧 Drink some water — even mild thirst makes focus harder.", "📵 Skip social media: let your mind wander so it can absorb what you studied."][Math.min(3, Math.floor(p * 4))];
   }
-  if (!started) return "🚀 Ready? Write your goal, put your phone out of sight, then press ▶.";
+  if (!started) return "🚀 Ready? Set a clear goal, silence distractions, and press ▶.";
   if (!st.running) return "⏸ Paused — take a breath, then press ▶ when you're ready.";
   if (p < .1) return "🚀 Warm-up: read your goal aloud and begin with the easiest step.";
   if (p >= .85) return "🏁 Wrap-up: finish your thought, then note one thing you learned.";
   const t = TECH[fx.tech];
   if (t) { const i = Math.min(t.steps.length - 1, Math.floor((p - .1) / .75 * t.steps.length)); return `${t.ico} ${t.name} · step ${i + 1}/${t.steps.length}: ${t.steps[i]}`; }
-  return "🎯 Deep focus: one task only — park stray thoughts in the parking lot.";
+  return "🎯 Deep focus: one task only — park stray thoughts in Focus Shield.";
 }
+
+function etaLabel() {
+  const st = T.st;
+  if (st.running) {
+    const end = new Date(st.endAt || (Date.now() + T.left() * 1000));
+    return `Ends at ${fmtT(hm(end))}`;
+  }
+  if (st.remaining != null) return `Paused · ${fmtClock(T.left())} left`;
+  const m = Math.round(T.dur(st.mode) / 60);
+  return `Ready · ${m} min ${MODE_LABEL[st.mode].toLowerCase()}`;
+}
+
 function fxTick() {
   const tc = $("#tcard"); if (tc) tc.classList.toggle("run", !!T.st.running);
+  const z = $("#zen"); if (z) z.dataset.theme = S.settings.pomo.theme || "midnight";
   const c = $("#fxcoach"); if (c) { const t = coachText(); if (c.textContent !== t) c.textContent = t; }
   const b = $("#fxbreath"); if (b) { const t = BREATH[Math.floor((Date.now() / 1000) % 16 / 4)]; if (b.textContent !== t) b.textContent = t; }
+  const eta = $("#teta"); if (eta) { const t = etaLabel(); if (eta.textContent !== t) eta.textContent = t; }
+  const pclk = $("#pclock"); if (pclk) { const t = fmtClock(T.left()); if (pclk.textContent !== t) pclk.textContent = t; }
   const tk = T.task(), g = T.st.mode === "focus" && fx.goal ? "🎯 " + fx.goal : null;
   const sub = $("#tsub"); if (sub) { const v = g || (tk ? "🎯 " + tk.Name : MODE_LABEL[T.st.mode]); if (sub.textContent !== v) sub.textContent = v; }
-  const z = $("#zentask"); if (z && $("#zen").classList.contains("on")) { const v = g || (tk ? "🎯 " + tk.Name : ""); if (z.textContent !== v) z.textContent = v; }
+  const zt = $("#zentask"); if (zt && $("#zen").classList.contains("on")) { const v = g || (tk ? "🎯 " + tk.Name : ""); if (zt.textContent !== v) zt.textContent = v; }
 }
 const _tk = tick;
 tick = () => { _tk(); try { fxTick(); } catch { } };
 
-// a finished focus session asks for a 30-second reflection
 const _qq = queue;
 queue = op => {
   if (op.type === "pomodoro" && op.row) {
@@ -2269,112 +2635,115 @@ queue = op => {
   return _qq(op);
 };
 
-// ═════════ cards ═════════
-function levelCard() {
+// ═════════ consolidated cards ═════════
+function reflectCard() {
+  const p = fx.pend; if (!p) return "";
+  return `<div class="card reflect"><h3>🪞 Session complete · ${p.m} min</h3>
+    ${p.goal ? `<div class="small muted" style="margin-bottom:8px">🎯 ${esc(p.goal)}</div>` : ""}
+    <div class="tiny" style="margin-bottom:6px">How focused were you?</div>
+    <div class="rate">${RATE.map((e, i) => `<button type="button" data-rate="${i + 1}" class="${p.rate === i + 1 ? "on" : ""}">${e}</button>`).join("")}</div>
+    <input type="text" id="fxlearn" maxlength="140" placeholder="One thing I learned or still find hard…" style="margin-top:10px" value="${esc(p.learned || "")}">
+    <div class="row" style="margin-top:10px"><button type="button" class="btn pri" id="fxrsave">Save to journal</button><button type="button" class="btn" id="fxrskip">Skip</button></div>
+    <div class="tiny" style="margin-top:8px">Looking back for 30 seconds helps learning stick.</div></div>`;
+}
+
+function methodPlanCard() {
+  const tab = S.ui.fxPlanTab || (T.st.mode === "focus" ? "plan" : "break");
+  const cur = curMethod(), m = METHODS[cur], t = TECH[fx.tech];
+  const k = (T.st.cycle || 0) + fx.journal.length + new Date().getDate(), ideas = [0, 1, 2].map(i => BREAKS[(k * 3 + i) % BREAKS.length]);
+  return `<div class="card fx-studio-card">
+    <div class="fx-cardhead">
+      <h3>🎓 Session studio</h3>
+      <div class="seg2">
+        <button type="button" data-fxptab="plan" class="${tab === "plan" ? "on" : ""}">🎯 Plan</button>
+        <button type="button" data-fxptab="break" class="${tab === "break" ? "on" : ""}">☕ Break lab</button>
+      </div>
+    </div>
+    ${tab === "plan" ? `
+      <input type="text" id="fxgoal" maxlength="90" placeholder="Session goal: e.g. solve 5 normalization problems" value="${esc(fx.goal)}">
+      <div class="tiny" style="margin:12px 0 6px">Study rhythm</div>
+      <div class="mgrid">${Object.entries(METHODS).map(([key, v]) =>
+        `<button type="button" class="mcard ${cur === key ? "on" : ""}" data-method="${key}"><span class="mi">${v.ico}</span><b>${v.name}</b><i>${v.f} / ${v.s} min</i></button>`).join("")}</div>
+      <div class="how">${m ? `<b>Best for:</b> ${m.best}.<br><b>Why it works:</b> ${m.why}` : `<b>Custom timing</b> (${S.settings.pomo.focus}/${S.settings.pomo.short} min). Tap any preset to switch.`}</div>
+      <div class="tiny" style="margin:12px 0 6px">Study technique (optional)</div>
+      <div class="chips" style="margin-bottom:0">${Object.entries(TECH).map(([key, v]) => `<button type="button" class="chip ${fx.tech === key ? "on" : ""}" data-tech="${key}">${v.ico} ${v.name}</button>`).join("")}</div>
+      ${t ? `<div class="how"><b>${t.ico} ${t.name}</b> — ${t.why}<ol>${t.steps.map(x => `<li>${x}</li>`).join("")}</ol></div>` : ""}
+    ` : `
+      <div class="breathwrap"><div class="breath" style="animation-delay:-${((Date.now() / 1000) % 16).toFixed(2)}s"></div><div class="blabel" id="fxbreath">${BREATH[Math.floor((Date.now() / 1000) % 16 / 4)]}</div></div>
+      <div class="tiny" style="text-align:center">Box breathing · 4 s in · 4 hold · 4 out · 4 hold</div>
+      <div class="ideas">${ideas.map(i => `<span>${i}</span>`).join("")}</div>
+      <div class="how"><b>💡 Science tip:</b> ${FACTS[k % FACTS.length]}</div>
+    `}
+  </div>`;
+}
+
+function levelTodayCard() {
   const tot = totalMin(), fs = focusStats(), p = S.settings.pomo, n = focusRows().length;
   let li = 0; LEVELS.forEach((l, i) => { if (tot >= l.at) li = i; });
   const L = LEVELS[li], N = LEVELS[li + 1], pct = N ? (tot - L.at) / (N.at - L.at) * 100 : 100;
   const jr = fx.journal.slice(0, 7), avg = jr.length ? (jr.reduce((a, j) => a + j.rate, 0) / jr.length).toFixed(1) : "—";
+  const goalPct = Math.min(100, (fs.todaySessions / Math.max(1, p.goal)) * 100);
   const B = [["🌟", "First session", n >= 1], ["🔥", "3-day streak", fs.streak >= 3], ["⚡", "7-day streak", fs.streak >= 7], ["🎯", "Daily goal", fs.todaySessions >= p.goal],
-    ["📅", "20 sessions", n >= 20], ["⏳", "5 focus hours", tot >= 300], ["🌸", "First bloom", !!(window.UniGarden && UniGarden.count() >= 1)], ["📝", "5 reflections", fx.journal.length >= 5]];
-  return `<div class="card lvl"><div class="row" style="gap:14px"><div class="lvlem">${L.e}</div><div class="sp"><div class="tiny">LEVEL ${li + 1}</div><div class="lvln">${L.n}</div></div>
-    <div style="text-align:right"><div class="tiny">Focus score</div><b>${avg}${jr.length ? "/5" : ""}</b></div></div>
-    <div class="bar" style="margin:12px 0 4px"><i style="width:${pct.toFixed(0)}%;background:var(--grad)"></i></div>
-    <div class="tiny">${tot} min studied${N ? ` · ${N.at - tot} min to ${N.e} ${N.n}` : " · top level 🎉"}</div>
-    <div class="badges">${B.map(([e, t, ok]) => `<div class="badge ${ok ? "" : "off"}" title="${t}"><span>${e}</span><i>${t}</i></div>`).join("")}</div></div>`;
-}
-function methodCard() {
-  const cur = curMethod(), m = METHODS[cur];
-  return `<div class="card"><h3>🎓 Study method</h3><div class="mgrid">${Object.entries(METHODS).map(([k, v]) =>
-    `<button class="mcard ${cur === k ? "on" : ""}" data-method="${k}"><span class="mi">${v.ico}</span><b>${v.name}</b><i>${v.f} / ${v.s} min</i></button>`).join("")}</div>
-    <div class="how">${m ? `<b>Best for:</b> ${m.best}.<br><b>Why it works:</b> ${m.why}` : `<b>Custom timing</b> (from Settings). Tap a method to switch.`}</div></div>`;
-}
-function planCard() {
-  const t = TECH[fx.tech];
-  return `<div class="card"><h3>🎯 Plan this session</h3>
-    <input type="text" id="fxgoal" maxlength="90" placeholder="My goal: e.g. solve 5 normalization questions" value="${esc(fx.goal)}">
-    <div class="tiny" style="margin:10px 0 6px">Study technique (optional)</div>
-    <div class="chips" style="margin-bottom:0">${Object.entries(TECH).map(([k, v]) => `<button class="chip ${fx.tech === k ? "on" : ""}" data-tech="${k}">${v.ico} ${v.name}</button>`).join("")}</div>
-    ${t ? `<div class="how"><b>${t.ico} ${t.name}</b> — ${t.why}<ol>${t.steps.map(x => `<li>${x}</li>`).join("")}</ol></div>` : ""}</div>`;
-}
-function breakCard() {
-  const k = (T.st.cycle || 0) + fx.journal.length + new Date().getDate(), ideas = [0, 1, 2].map(i => BREAKS[(k * 3 + i) % BREAKS.length]);
-  return `<div class="card breakcard"><h3>☕ Break lab</h3>
-    <div class="breathwrap"><div class="breath" style="animation-delay:-${((Date.now() / 1000) % 16).toFixed(2)}s"></div><div class="blabel" id="fxbreath">${BREATH[Math.floor((Date.now() / 1000) % 16 / 4)]}</div></div>
-    <div class="tiny" style="text-align:center">Box breathing · 4 s in · 4 hold · 4 out · 4 hold</div>
-    <div class="ideas">${ideas.map(i => `<span>${i}</span>`).join("")}</div>
-    <div class="how"><b>💡 Did you know?</b> ${FACTS[k % FACTS.length]}</div></div>`;
-}
-function parkCard() {
-  return `<div class="card"><h3>🅿 Distraction parking lot<span class="sp"></span><span class="tiny">${fx.parking.length}</span></h3>
-    <div class="row"><input type="text" id="fxpark" maxlength="100" placeholder="${T.st.mode === "focus" ? "Stray thought? Park it and keep going…" : "Add a thought…"}"><button class="btn sm" id="fxparkadd">＋</button></div>
-    ${fx.parking.map((x, i) => `<div class="item"><div class="bd"><div class="tt">${esc(x)}</div></div><div class="acts"><button class="btn sm" data-pdone="${i}">✓</button></div></div>`).join("")
-      || `<div class="tiny" style="margin-top:8px">Write the distraction down instead of following it, then deal with the list in your break.</div>`}</div>`;
-}
-function reflectCard() {
-  const p = fx.pend; if (!p) return "";
-  return `<div class="card reflect"><h3>🪞 Reflect · ${p.m} min done</h3>
-    ${p.goal ? `<div class="small muted" style="margin-bottom:8px">🎯 ${esc(p.goal)}</div>` : ""}
-    <div class="tiny" style="margin-bottom:6px">How focused were you?</div>
-    <div class="rate">${RATE.map((e, i) => `<button data-rate="${i + 1}" class="${p.rate === i + 1 ? "on" : ""}">${e}</button>`).join("")}</div>
-    <input type="text" id="fxlearn" maxlength="140" placeholder="One thing I learned or still find hard…" style="margin-top:10px" value="${esc(p.learned || "")}">
-    <div class="row" style="margin-top:10px"><button class="btn pri" id="fxrsave">Save to journal</button><button class="btn" id="fxrskip">Skip</button></div>
-    <div class="tiny" style="margin-top:8px">Looking back for 30 seconds helps learning stick.</div></div>`;
-}
-function journalCard() {
-  const j = fx.journal.slice(0, 6);
-  return `<div class="card"><h3>📓 Study journal<span class="sp"></span><span class="tiny">${fx.journal.length} entries</span></h3>${j.length ? j.map(x =>
-    `<div class="item"><div class="em">${RATE[(x.rate || 3) - 1]}</div><div class="bd"><div class="tt">${esc(x.learned || x.goal || "Focus session")}</div>
-     <div class="mt">${esc(fmtD(parseD(x.d)))} · ${x.m} min${x.tech && TECH[x.tech] ? " · " + TECH[x.tech].ico + " " + esc(TECH[x.tech].name) : ""}</div></div></div>`).join("")
-    : `<div class="empty">Finish a focus session and add a quick reflection — it appears here</div>`}<div class="tiny" style="margin-top:8px">Saved on this device only.</div></div>`;
+    ["📅", "20 sessions", n >= 20], ["⏳", "5 hours", tot >= 300], ["🌸", "First bloom", !!(window.UniGarden && UniGarden.count() >= 1)], ["📝", "5 reflections", fx.journal.length >= 5]];
+  return `<div class="card lvl">
+    <div class="fx-cardhead">
+      <h3>📊 Today & mastery</h3>
+      <a class="small" href="#analytics">Analytics →</a>
+    </div>
+    <div class="fx-kpis">
+      <div class="fx-kpi"><b>${fs.todaySessions}<span>/${p.goal}</span></b><small>Sessions</small></div>
+      <div class="fx-kpi"><b>${fs.todayMin}<span>m</span></b><small>Focused</small></div>
+      <div class="fx-kpi"><b>🔥 ${fs.streak}</b><small>Day streak</small></div>
+    </div>
+    <div class="tiny" style="display:flex;justify-content:space-between;margin-top:10px"><span>Daily goal</span><span>${Math.round(goalPct)}%</span></div>
+    <div class="bar" style="margin:5px 0 14px"><i style="width:${goalPct}%;background:var(--fx-acc,var(--tomato))"></i></div>
+    <div class="row" style="gap:12px">
+      <div class="lvlem">${L.e}</div>
+      <div class="sp"><div class="tiny">LEVEL ${li + 1} · ${tot} min</div><div class="lvln">${L.n}</div></div>
+      <div style="text-align:right"><div class="tiny">Focus score</div><b>${avg}${jr.length ? "/5" : ""}</b></div>
+    </div>
+    <div class="bar" style="margin:10px 0 4px"><i style="width:${pct.toFixed(0)}%;background:var(--fx-grad,var(--grad))"></i></div>
+    <div class="tiny">${N ? `${N.at - tot} min to ${N.e} ${N.n}` : "Top level achieved 🎉"}</div>
+    <div class="badges">${B.map(([e, t, ok]) => `<div class="badge ${ok ? "" : "off"}" title="${t}"><span>${e}</span><i>${t}</i></div>`).join("")}</div>
+  </div>`;
 }
 
-// ═════════ view + bindings ═════════
-const _vf = VIEWS.focus;
-VIEWS.focus = () => {
-  const left = reflectCard() + methodCard() + (T.st.mode === "focus" ? planCard() : breakCard()) + parkCard();
-  return _vf()
-    .replace('<div class="focuswrap">', () => '<div class="focuswrap"><div class="fxcol">')
-    .replace('<div class="grid" style="align-content:start">', () => left + '</div><div class="grid" style="align-content:start">' + levelCard())
-    .replace('<div class="cycles"', () => `<div class="coach" id="fxcoach">${esc(coachText())}</div><div class="cycles"`)
-    .replace('<span class="kbd">Space</span> start/pause · <span class="kbd">R</span> reset · <span class="kbd">S</span> skip · <span class="kbd">F</span> zen',
-      () => '🔒 Keys can\'t pause or reset the timer (no accidents) — use the buttons · <span class="kbd">F</span> zen')
-    .replace(/\s*<\/div><\/div>\s*$/, () => journalCard() + "</div></div>");
+function activityCard() {
+  const fs = focusStats(), tab = S.ui.fxActTab || "trend";
+  const max7 = Math.max(30, ...fs.last7.map(x => x.min));
+  const j = fx.journal.slice(0, 8), gm = (window.UniGarden && UniGarden.meta()) || {}, spMap = (window.UniGarden && UniGarden.species) || {};
+  return `<div class="card">
+    <div class="fx-cardhead">
+      <h3>📈 Activity</h3>
+      <div class="seg2">
+        <button type="button" data-fxatab="trend" class="${tab === "trend" ? "on" : ""}">7 days</button>
+        <button type="button" data-fxatab="today" class="${tab === "today" ? "on" : ""}">Today<i>${fs.todayList.length}</i></button>
+        <button type="button" data-fxatab="journal" class="${tab === "journal" ? "on" : ""}">Journal<i>${fx.journal.length}</i></button>
+      </div>
+    </div>
+    ${tab === "trend" ? `
+      <div class="row" style="margin-bottom:6px"><span class="tiny">Weekly total</span><span class="sp"></span><b>${Math.round(fs.weekMin / 6) / 10} h (${fs.weekMin} min)</b></div>
+      <div class="bars7">${fs.last7.map((x, idx) => `<div class="b ${idx === 6 ? "tdy" : ""}" title="${esc(fmtD(x.d))} · ${x.min} min"><i style="height:${Math.max(4, x.min / max7 * 88)}%"></i><span>${DAYS[x.d.getDay()].slice(0, 2)}</span></div>`).join("")}</div>
+      ${Object.keys(fs.bySubj).length ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:8px">${Object.entries(fs.bySubj).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `<div class="row small" style="padding:3px 0"><span class="sp">${esc(k)}</span><b>${v} min</b></div>`).join("")}</div>` : ""}
+    ` : tab === "today" ? `
+      ${fs.todayList.map(r => {
+        const isPl = /plant/i.test(String(r.Note || "")) || (gm[String(r.ID)] != null);
+        const ico = isPl ? ((spMap[gm[String(r.ID)]] || {}).ico || "🌱") : "🍅";
+        return `<div class="item"><div class="em">${ico}</div><div class="bd"><div class="tt">${esc(r["Task Name"] || "Focus")}</div><div class="mt">${esc(fmtT(r["Start Time"]))} · ${esc(r.Minutes)} min${r.Subject ? " · " + esc(subjName(r.Subject)) : ""}</div></div></div>`;
+      }).join("") || `<div class="empty">No sessions yet today — press ▶ to begin</div>`}
+    ` : `
+      ${j.map(x => `<div class="item"><div class="em">${RATE[(x.rate || 3) - 1]}</div><div class="bd"><div class="tt">${esc(x.learned || x.goal || "Focus session")}</div>
+        <div class="mt">${esc(fmtD(parseD(x.d)))} · ${x.m} min${x.tech && TECH[x.tech] ? " · " + TECH[x.tech].ico + " " + esc(TECH[x.tech].name) : ""}</div></div></div>`).join("")
+        || `<div class="empty">Finish a focus session and add a quick reflection — it appears here</div>`}
+    `}
+  </div>`;
+}
+
+window.UniFocus = {
+  fx, saveFx, METHODS, TECH, BREAKS, FACTS, RATE, BREATH, LEVELS, FOCUS_THEMES,
+  tap, guard, coachText, fxTick, etaLabel, idle, curMethod, totalMin, focusRows, redraw,
+  reflectCard, methodPlanCard, levelTodayCard, activityCard
 };
-const _bf = BIND.focus;
-BIND.focus = () => {
-  _bf();
-  $("#tplay").onclick = tap(() => T.toggle());
-  $("#treset").onclick = tap(() => guard("reset", () => T.reset()));
-  $("#tskip").onclick = tap(() => guard("skip", () => T.skip()));
-  $$("[data-mode]").forEach(b => { const o = b.onclick; if (o) b.onclick = tap(function (e) { return o.call(b, e); }); });
-
-  $$("[data-method]").forEach(b => b.onclick = () => {
-    if (!idle()) return toast("Finish or reset the current session first");
-    const m = METHODS[b.dataset.method], p = S.settings.pomo;
-    Object.assign(p, { focus: m.f, short: m.s, long: m.l }); persistSettings(); T.reset(); toast(`${m.ico} ${m.name}: ${m.f} min focus · ${m.s} min break`); redraw();
-  });
-  $$("[data-tech]").forEach(b => b.onclick = () => { fx.tech = fx.tech === b.dataset.tech ? "" : b.dataset.tech; saveFx(); redraw(); });
-  const g = $("#fxgoal"); if (g) g.oninput = () => { fx.goal = g.value; saveFx(); fxTick(); };
-
-  const add = () => { const i = $("#fxpark"), v = i && i.value.trim(); if (!v) return; fx.parking.unshift(v); fx.parking = fx.parking.slice(0, 30); saveFx(); redraw(); setTimeout(() => { const n = $("#fxpark"); if (n) n.focus(); }, 0); };
-  $("#fxparkadd").onclick = add; $("#fxpark").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); add(); } };
-  $$("[data-pdone]").forEach(b => b.onclick = () => { fx.parking.splice(Number(b.dataset.pdone), 1); saveFx(); redraw(); });
-
-  if (fx.pend) {
-    $$("[data-rate]").forEach(b => b.onclick = () => { fx.pend.rate = Number(b.dataset.rate); saveFx(); $$("[data-rate]").forEach(x => x.classList.toggle("on", x === b)); });
-    $("#fxlearn").oninput = e => { fx.pend.learned = e.target.value; saveFx(); };
-    $("#fxrskip").onclick = () => { fx.pend = null; saveFx(); redraw(); };
-    $("#fxrsave").onclick = () => {
-      if (!fx.pend.rate) return toast("Pick how focused you were 🙂");
-      const p = fx.pend; fx.journal.unshift({ id: p.id, d: p.d, m: p.m, goal: p.goal, tech: p.tech, rate: p.rate, learned: p.learned.trim() });
-      fx.journal = fx.journal.slice(0, 200); fx.pend = null; saveFx(); toast("📝 Saved to your study journal"); redraw();
-    };
-  }
-  tick();
-};
-
-render.force = true; render();
 })();
 ;
 /* ═════════════════ ai.js ═════════════════ */
@@ -2967,17 +3336,45 @@ function gardenStats() {
   const rare = runs.reduce((a, l) => a + Math.floor(l / 7), 0), bd = days.reduce((b, d) => !b || byDay[d] > byDay[b] ? d : b, null);
   return { rare, longest: runs.length ? Math.max(...runs) : 0, bestDay: bd, bestMin: bd ? byDay[bd] : 0, favHour: argmax(byHour), bestWd: argmax(byWd), total: days.length };
 }
-function milestoneCard() {
+function botanicalCard() {
   const g = gardenStats(), fs = focusStats(), cur = fs.streak, r7 = cur % 7, got = cur > 0 && r7 === 0;
   const prog = got ? 7 : r7, rare = Array.from({ length: g.rare }, (_, i) => `<span title="Rare plant #${i + 1} — a 7-day focus streak">${RARE[i % RARE.length]}</span>`).join("");
-  return `<div class="card gardencard"><h3>🏵 Garden milestones<span class="sp"></span><span class="tiny">${g.rare} rare</span></h3>
-    <div class="rare">${rare || `<span class="lk">🌺</span>`}${g.rare ? "" : `<span class="tiny" style="align-self:center;filter:none;margin-left:4px">Focus 7 days in a row to grow a rare plant</span>`}</div>
-    <div class="bar"><i style="width:${prog / 7 * 100}%;background:linear-gradient(90deg,#f472b6,#fb7185)"></i></div>
-    <div class="tiny" style="margin-top:5px">${got ? "🎉 Streak " + cur + " days — rare plant earned! 7 more days for the next one" : cur ? `🔥 Streak ${cur} day${cur === 1 ? "" : "s"} · ${7 - r7} more day${7 - r7 === 1 ? "" : "s"} → ${RARE[g.rare % RARE.length]} rare plant` : "Focus today to start a new streak"}</div>
-    <div class="gstats"><div><span>🔥 Longest streak</span><b>${g.longest ? g.longest + " day" + (g.longest === 1 ? "" : "s") : "—"}</b></div>
-      <div><span>📅 Longest focus day</span><b>${g.bestDay ? fmtHm(g.bestMin / 60) + " · " + esc(fmtD(parseD(g.bestDay))) : "—"}</b></div>
-      <div><span>⏰ Favourite study hour</span><b>${g.favHour >= 0 ? hourLbl(g.favHour) : "—"}</b></div>
-      <div><span>🗓 Best weekday</span><b>${g.bestWd >= 0 ? DAYS[g.bestWd] : "—"}</b></div></div></div>`;
+  const ids = new Set((load("uh_garden", []) || []).map(String));
+  const pl = rows("Pomodoro").filter(r => norm(r.Type) === "focus" && (/plant/i.test(String(r.Note || "")) || ids.has(String(r.ID))))
+    .sort((a, b) => (String(b.Date) + String(b["Start Time"])).localeCompare(String(a.Date) + String(a["Start Time"])));
+  const w = load("uh_wilt", []) || [];
+  const gm = (window.UniGarden && UniGarden.meta()) || {}, spMap = (window.UniGarden && UniGarden.species) || {};
+  const em = r => {
+    const k = gm[String(r.ID)];
+    if (k && spMap[k]) return spMap[k].ico;
+    const m = Number(r.Minutes) || 0;
+    return m >= 45 ? "🌳" : m >= 25 ? "🌸" : "🌱";
+  };
+  return `<div class="card gardencard">
+    <div class="fx-cardhead">
+      <h3>🪴 Botanical garden</h3>
+      <div class="row" style="gap:6px">
+        <span class="pill ok">${pl.length} grown</span>
+        ${w.length ? `<span class="pill bad" title="Withered plants">${w.length} 🥀</span><button type="button" class="btn sm" id="gclear" title="Clear withered count">🧹</button>` : ""}
+      </div>
+    </div>
+    ${pl.length
+      ? `<div class="garden fx-terrarium">${pl.slice(0, 48).map(r => `<span class="fx-pot" title="${esc(fmtD(parseD(r.Date)))} · ${esc(r.Minutes)} min${r["Task Name"] ? " · " + esc(r["Task Name"]) : ""}">${em(r)}</span>`).join("")}</div>
+         ${pl.length > 48 ? `<div class="tiny" style="margin-top:6px">Showing latest 48 of ${pl.length} plants</div>` : ""}`
+      : `<div class="empty">Switch to 🌱 Grow plant and complete a session to plant your first specimen.</div>`}
+    <div class="fx-subsec">
+      <div class="row" style="margin-bottom:6px"><span class="tiny">7-day rare streak</span><span class="sp"></span><span class="tiny">${g.rare} rare earned</span></div>
+      <div class="rare">${rare || `<span class="lk">🌺</span>`}${g.rare ? "" : `<span class="tiny" style="align-self:center;filter:none;margin-left:4px">Focus 7 days in a row for a rare bloom</span>`}</div>
+      <div class="bar"><i style="width:${prog / 7 * 100}%;background:linear-gradient(90deg,#f472b6,#fb7185)"></i></div>
+      <div class="tiny" style="margin-top:5px">${got ? "🎉 Streak " + cur + " days — rare plant earned!" : cur ? `🔥 ${cur}-day streak · ${7 - r7} more day${7 - r7 === 1 ? "" : "s"} → ${RARE[g.rare % RARE.length]}` : "Complete a focus block today to start a streak"}</div>
+      <div class="gstats">
+        <div><span>🔥 Longest streak</span><b>${g.longest ? g.longest + " day" + (g.longest === 1 ? "" : "s") : "—"}</b></div>
+        <div><span>📅 Best focus day</span><b>${g.bestDay ? fmtHm(g.bestMin / 60) + " · " + esc(fmtD(parseD(g.bestDay))) : "—"}</b></div>
+        <div><span>⏰ Peak hour</span><b>${g.favHour >= 0 ? hourLbl(g.favHour) : "—"}</b></div>
+        <div><span>🗓 Best weekday</span><b>${g.bestWd >= 0 ? DAYS[g.bestWd] : "—"}</b></div>
+      </div>
+    </div>
+  </div>`;
 }
 
 // ═════════ 4. STUDY MATERIALS QUICK LINK ═════════
@@ -3182,22 +3579,39 @@ function sleepCard() {
     <div class="tiny" style="margin-top:8px">Saved on this device only.</div></div></div>`;
 }
 
-// ═════════ 6d. FOCUS DISTRACTION LOG ═════════
+// ═════════ 6d. FOCUS SHIELD (Thought Parking + Distraction Log) ═════════
 const DT = [["📱", "Phone"], ["💬", "Chats"], ["🌐", "Browsing"], ["🧠", "Mind wandering"], ["🔊", "Noise"], ["👥", "People"], ["😴", "Tired"], ["🍔", "Hungry"]];
 const distOn = d => P.dist.filter(x => ymd(new Date(x.t)) === d);
-function distCard() {
-  const today = distOn(todayStr()), wk = P.dist.filter(x => x.t >= Date.now() - 7 * 864e5), st = T.st, live = (st.running || st.remaining != null) && st.startedAt ? P.dist.filter(x => x.t >= st.startedAt).length : 0;
+function shieldCard() {
+  const UF = window.UniFocus, parking = (UF && UF.fx.parking) || [];
+  const tab = S.ui.fxShieldTab || "park";
+  const today = distOn(todayStr()), wk = P.dist.filter(x => x.t >= Date.now() - 7 * 864e5), st = T.st;
+  const live = (st.running || st.remaining != null) && st.startedAt ? P.dist.filter(x => x.t >= st.startedAt).length : 0;
   const by = DT.map((d, i) => [d, wk.filter(x => x.k === i).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 4), mx = by.length ? by[0][1] : 1;
   const hrs = Array(24).fill(0); wk.forEach(x => { hrs[new Date(x.t).getHours()]++; }); const ph = argmax(hrs), fmin = focusStats().weekMin;
-  return `<div class="card"><h3>📵 Distraction log<span class="sp"></span><span class="tiny">today ${today.length}${live ? " · this session " + live : ""}</span></h3>
-    <div class="dgrid">${DT.map(([e, n], i) => `<button type="button" class="dbtn" data-px="dist:${i}"><span>${e}</span>${n}</button>`).join("")}</div>
-    <div class="tiny" style="margin-top:8px">Tap whenever you get distracted — noticing is the first step. No judgement 🙂</div>
-    ${by.length ? `<div style="margin-top:10px">${by.map(([[e, n], c]) => `<div class="drow"><span class="nm">${e} ${n}</span><div class="dbar"><i style="width:${c / mx * 100}%"></i></div><b>${c}</b></div>`).join("")}</div>
-      <div class="tiny" style="margin-top:8px">Last 7 days: ${wk.length} · peak hour ${ph >= 0 ? hourLbl(ph) : "—"}${fmin >= 30 ? ` · ${(wk.length / (fmin / 60)).toFixed(1)} per focus hour` : ""}</div>
-      <div class="row" style="margin-top:8px"><button class="btn sm" data-px="distundo">↩ Undo last</button></div>` : ""}</div>`;
+  return `<div class="card">
+    <div class="fx-cardhead">
+      <h3>🛡 Focus shield</h3>
+      <div class="seg2">
+        <button type="button" data-fxstab="park" class="${tab === "park" ? "on" : ""}">🅿 Parking<i>${parking.length}</i></button>
+        <button type="button" data-fxstab="log" class="${tab === "log" ? "on" : ""}">📵 Log<i>${today.length}</i></button>
+      </div>
+    </div>
+    ${tab === "park" ? `
+      <div class="row"><input type="text" id="fxpark" maxlength="100" placeholder="${st.mode === "focus" ? "Stray thought? Park it and stay locked in…" : "Park a thought for later…"}"><button type="button" class="btn sm pri" id="fxparkadd">＋</button></div>
+      ${parking.map((x, i) => `<div class="item"><div class="bd"><div class="tt">${esc(x)}</div></div><div class="acts"><button type="button" class="btn sm" data-pdone="${i}" title="Clear">✓</button></div></div>`).join("")
+        || `<div class="tiny" style="margin-top:8px">Capture stray thoughts without breaking focus, then handle them on your break.</div>`}
+    ` : `
+      <div class="tiny" style="margin-bottom:8px">Today: <b>${today.length}</b>${live ? ` · This session: <b>${live}</b>` : ""} — tap whenever distracted</div>
+      <div class="dgrid">${DT.map(([e, n], i) => `<button type="button" class="dbtn" data-px="dist:${i}"><span>${e}</span>${n}</button>`).join("")}</div>
+      ${by.length ? `<div style="margin-top:10px">${by.map(([[e, n], c]) => `<div class="drow"><span class="nm">${e} ${n}</span><div class="dbar"><i style="width:${c / mx * 100}%"></i></div><b>${c}</b></div>`).join("")}</div>
+        <div class="tiny" style="margin-top:8px">Last 7 days: ${wk.length} · peak ${ph >= 0 ? hourLbl(ph) : "—"}${fmin >= 30 ? ` · ${(wk.length / (fmin / 60)).toFixed(1)}/hr` : ""}</div>
+        <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-px="distundo">↩ Undo last</button></div>` : `<div class="tiny" style="margin-top:8px">No distractions logged in the last 7 days 🎉</div>`}
+    `}
+  </div>`;
 }
 
-// ═════════ 7c. POMODORO TASK LIST (add another task) ═════════
+// ═════════ 7c. POMODORO TASK QUEUE (unified) ═════════
 const curQ = () => P.pq.find(x => x.id ? T.st.taskId === x.id : (!T.st.taskId && P.cur === x.u));
 const manualCur = () => { const q = curQ(); return q && !q.id ? q : null; };
 function selectQ(x) { if (x.id) { T.linkTask(x.id); P.cur = ""; } else { T.linkTask(""); P.cur = x.u; } saveP(); }
@@ -3211,16 +3625,20 @@ function pqCard() {
   if (P.pq.length !== before) saveP();
   const inQ = new Set(P.pq.filter(x => x.id).map(x => x.id)), cur = curQ();
   const pend = rows("Main Table").filter(r => r.ID && !isDone(r.Status) && !inQ.has(r.ID)).map(r => ({ r, k: mainKey(r) })).sort((a, b) => (a.k ? a.k.date : 9e15) - (b.k ? b.k.date : 9e15));
-  return `<div class="card pqcard"><h3>🧩 Pomodoro task list<span class="sp"></span><span class="tiny">${P.pq.length}</span></h3>
+  return `<div class="card pqcard">
+    <div class="fx-cardhead">
+      <h3>🧩 Focus queue<span class="pill acc" style="margin-left:4px">${P.pq.length}</span></h3>
+      <button type="button" class="btn sm" id="tadd" title="Create a new task">＋ New task</button>
+    </div>
     ${P.pq.map((x, i) => { const r = x.id ? rows("Main Table").find(t => t.ID === x.id) : null, k = r && mainKey(r), name = r ? r.Name : x.name;
       return `<div class="item ${cur === x ? "on" : ""}" data-px="pqsel:${i}"><div class="em">${r ? typeEmoji(r.Type) : "✍️"}</div><div class="bd"><div class="tt">${esc(name)}</div>
-      <div class="mt">${cur === x ? "▶ working on this · " : ""}${r ? (k ? esc(rel(dayDiff(new Date(), k.date))) + " · " : "") + esc(subjName(r.Subject)) : "Added manually"}${x.n ? ` · 🍅 ×${x.n}` : ""}</div></div>
-      <div class="acts"><button class="btn sm" data-px="pqdone:${i}" title="Finished">✓</button><button class="btn sm" data-px="pqrm:${i}" title="Remove">✕</button></div></div>`; }).join("")
-      || `<div class="tiny">Add the tasks you want to work on today. Tap one to make it the current Pomodoro task.</div>`}
-    <div class="addrow"><select id="pqsel"><option value="">＋ Add from my tasks…</option>${pend.slice(0, 40).map(({ r }) => `<option value="${esc(r.ID)}">${typeEmoji(r.Type)} ${esc(r.Name)}</option>`).join("")}</select><button class="btn sm" data-px="pqadd">Add</button></div>
-    <div class="addrow"><input type="text" id="pqman" maxlength="80" placeholder="✍️ Or type any task…"><button class="btn sm" data-px="pqmadd">Add</button></div>
-    <div class="row" style="margin-top:10px"><button class="btn sm" data-px="pqnext">⏭ Next task</button><span class="sp"></span>
-      <label class="tiny row" style="gap:6px;cursor:pointer"><input type="checkbox" id="pqauto" ${P.auto ? "checked" : ""} style="width:auto"> auto-move after each session</label></div></div>`;
+      <div class="mt">${cur === x ? "▶ active · " : ""}${r ? (k ? esc(rel(dayDiff(new Date(), k.date))) + " · " : "") + esc(subjName(r.Subject)) : "Custom task"}${x.n ? ` · 🍅 ×${x.n}` : ""}</div></div>
+      <div class="acts"><button type="button" class="btn sm" data-px="pqdone:${i}" title="Mark finished">✓</button><button type="button" class="btn sm" data-px="pqrm:${i}" title="Remove">✕</button></div></div>`; }).join("")
+      || `<div class="tiny" style="margin-bottom:6px">Add tasks below and tap one to link it to your timer.</div>`}
+    <div class="addrow"><select id="pqsel"><option value="">＋ Pick from pending tasks…</option>${pend.slice(0, 40).map(({ r }) => `<option value="${esc(r.ID)}">${typeEmoji(r.Type)} ${esc(r.Name)}</option>`).join("")}</select><button type="button" class="btn sm" data-px="pqadd">Add</button></div>
+    <div class="addrow"><input type="text" id="pqman" maxlength="80" placeholder="✍️ Or type any quick task…"><button type="button" class="btn sm" data-px="pqmadd">Add</button></div>
+    <div class="row" style="margin-top:10px"><button type="button" class="btn sm" data-px="pqnext">⏭ Next task</button><span class="sp"></span>
+      <label class="tiny row" style="gap:6px;cursor:pointer"><input type="checkbox" id="pqauto" ${P.auto ? "checked" : ""} style="width:auto"> auto-advance</label></div></div>`;
 }
 const _qq = queue;
 queue = op => {
@@ -3316,17 +3734,221 @@ VIEWS.home = () => {
 };
 BIND.home = () => { _bindHome(); };
 
-// Attendance page
-const _att = VIEWS.attendance, byS = '<div class="card"><h3>📊 By subject';
-VIEWS.attendance = () => { const h = _att(); return h.includes(byS) ? h.replace(byS, () => skipCard(S.ui.attSem || currentSem()) + byS) : h; };
+// Attendance page (injects "Can I skip?" projection card into the unified Attendance layout)
+const _att = VIEWS.attendance, attSlot = '<div class="att-skip-slot"></div>';
+VIEWS.attendance = () => { const h = _att(); return h.includes(attSlot) ? h.replace(attSlot, () => skipCard(S.ui.attSem || currentSem())) : h; };
 
-// Focus page
-const _foc = VIEWS.focus, colEnd = '</div><div class="grid" style="align-content:start">', lastMark = '<div class="card"><h3>📈 Last 7 days';
+// ═════════ Focus Studio Page (unified, zero duplicate cards) ═════════
 VIEWS.focus = () => {
-  let h = _foc();
-  if (h.includes(colEnd)) h = h.replace(colEnd, () => pqCard() + distCard() + colEnd);
-  if (h.includes(lastMark)) h = h.replace(lastMark, () => milestoneCard() + lastMark);
-  return h;
+  const UF = window.UniFocus, UP = window.UniPlant;
+  const st = T.st, p = S.settings.pomo, t = T.task(), mCur = manualCur();
+  const theme = p.theme || "midnight", sty = p.style === "plant", isPlant = sty && st.mode === "focus";
+  const sp = UP ? UP.resolve(p.species || "auto", Math.round((st.total || T.dur("focus")) / 60)) : "blossom";
+  const C = 2 * Math.PI * 140;
+  const pend = rows("Main Table").filter(r => r.ID && !isDone(r.Status)).map(r => ({ r, k: mainKey(r) })).sort((a, b) => (a.k ? a.k.date : 9e15) - (b.k ? b.k.date : 9e15)).slice(0, 20);
+  const subTxt = (st.mode === "focus" && UF && UF.fx.goal) ? "🎯 " + UF.fx.goal : t ? "🎯 " + t.Name : (st.mode === "focus" && mCur) ? "🎯 " + mCur.name : MODE_LABEL[st.mode];
+  const themes = (UF && UF.FOCUS_THEMES) || { midnight: { name: "Midnight", dot: "#5aa2ff" } };
+  const speciesMap = (UP && UP.species) || {};
+  const canStep = UF ? UF.idle() : (!st.running && st.remaining == null);
+
+  return `<div class="fx-studio" data-theme="${esc(theme)}">
+    <div class="fx-topbar card">
+      <div class="fx-qpresets">
+        <span class="tiny" style="font-weight:700;letter-spacing:.04em;text-transform:uppercase">Quick focus</span>
+        ${[15, 25, 50, 90].map(mins => `<button type="button" class="chip ${st.mode === "focus" && p.focus === mins ? "on" : ""}" data-qpreset="${mins}" title="${mins} min focus">${mins}m</button>`).join("")}
+      </div>
+      <div class="fx-themes" role="group" aria-label="Focus theme">
+        <span class="tiny" style="font-weight:700;letter-spacing:.04em;text-transform:uppercase">Theme</span>
+        ${Object.entries(themes).map(([k, th]) => `<button type="button" class="fx-thbtn ${theme === k ? "on" : ""}" data-fxtheme="${k}" title="${esc(th.name)} — ${esc(th.desc || "")}"><i style="background:${th.dot}"></i><span>${esc(th.name)}</span></button>`).join("")}
+      </div>
+    </div>
+
+    <div class="fx-grid">
+      <div class="fxcol fx-stagecol">
+        <div class="card timercard ${st.mode !== "focus" ? "brk" : ""} ${isPlant ? "plant" : ""} ${st.running ? "run" : ""}" id="tcard">
+          <div class="styleSw">
+            <button type="button" data-pstyle="timer" class="${sty ? "" : "on"}">⏱ Timer</button>
+            <button type="button" data-pstyle="plant" class="${sty ? "on" : ""}">🌱 Grow plant</button>
+          </div>
+          <div class="modes">${["focus", "short", "long"].map(m => `<button type="button" data-mode="${m}" class="${st.mode === m ? "on" : ""}">${MODE_LABEL[m]}</button>`).join("")}</div>
+
+          ${isPlant ? `<div class="fx-spbar">
+            <div class="fx-spchips">${Object.entries(speciesMap).map(([sk, sv]) => `<button type="button" class="fx-spbtn ${(p.species || "auto") === sk ? "on" : ""}" data-species="${sk}" title="${esc(sv.name)} · ${esc(sv.desc)}">${sv.ico}<span>${esc(sv.name)}</span></button>`).join("")}</div>
+            <button type="button" class="btn sm" id="ptogclock" title="${p.hidePlantClock ? "Show countdown clock" : "Hide countdown clock"}">${p.hidePlantClock ? "👁 Show time" : "🙈 Hide time"}</button>
+          </div>` : ""}
+
+          <div class="ring">
+            <svg viewBox="0 0 300 300"><circle class="trk" cx="150" cy="150" r="140" fill="none" stroke-width="10"/>
+              <circle id="ringprog" class="prog" cx="150" cy="150" r="140" fill="none" stroke-width="10" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg>
+            <div class="plantbox" id="plantbox"></div>
+            <div class="lbl">
+              <div class="time" id="tclock">${fmtClock(T.left())}</div>
+              <div class="sub" id="tsub">${esc(subTxt)}</div>
+            </div>
+          </div>
+
+          <div class="stage" id="pstage"></div>
+          <div class="fx-pclock-row">
+            <span class="fx-pclock" id="pclock">${fmtClock(T.left())}</span>
+            <span class="fx-eta" id="teta">${esc(UF ? UF.etaLabel() : "")}</span>
+          </div>
+
+          <div class="tctl">
+            <button type="button" class="btn sm fx-step" id="tmin5" ${canStep ? "" : "disabled"} title="Subtract 5 min">−5m</button>
+            <button type="button" class="btn ic" id="treset" title="Reset">↺</button>
+            <button type="button" class="tbig" id="tplay" title="Start / Pause">${st.running ? "❚❚" : "▶"}</button>
+            <button type="button" class="btn ic" id="tskip" title="Skip">⏭</button>
+            <button type="button" class="btn sm fx-step" id="tplus5" ${canStep ? "" : "disabled"} title="Add 5 min">+5m</button>
+          </div>
+
+          <div class="coach" id="fxcoach">${esc(UF ? UF.coachText() : "")}</div>
+          <div class="cycles" title="Sessions in this set">${Array.from({ length: p.longEvery }, (_, i) => `<i class="${i < (st.mode === "long" ? p.longEvery : st.cycle % p.longEvery) ? "f" : ""}"></i>`).join("")}</div>
+
+          <div class="tasklink">
+            <select id="tlink">
+              <option value="">🎯 Link a task (optional)</option>
+              ${pend.map(({ r }) => `<option value="${esc(r.ID)}" ${r.ID === st.taskId ? "selected" : ""}>${typeEmoji(r.Type)} ${esc(r.Name)}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="fx-audiobar">
+            <select id="amb" title="Ambient soundscape">${Object.entries(AMB.types).map(([k, v]) => `<option value="${k}" ${p.ambient === k ? "selected" : ""}>${k === "off" ? "🔇 Sound: Off" : v}</option>`).join("")}</select>
+            <input type="range" id="vol" min="0" max="1" step="0.05" value="${p.volume}" title="Ambient volume">
+            <button type="button" class="btn sm" id="tchime" title="Preview end chime">🔔</button>
+            <button type="button" class="btn sm" id="tpip" title="Floating circle, view only (P) · Shift+click = always-on-top window">🗗 Pop-out</button>
+            <button type="button" class="btn sm" id="tzen" title="Zen fullscreen mode (F)">⛶ Zen</button>
+          </div>
+          <div class="tiny" style="margin-top:10px;text-align:center">🔒 Keys can't pause or reset · <span class="kbd">F</span> zen · <span class="kbd">P</span> pop-out</div>
+        </div>
+      </div>
+
+      <div class="fxcol">
+        ${UF ? UF.reflectCard() : ""}
+        ${UF ? UF.methodPlanCard() : ""}
+        ${pqCard()}
+        ${shieldCard()}
+      </div>
+
+      <div class="fxcol">
+        ${UF ? UF.levelTodayCard() : ""}
+        ${UF ? UF.activityCard() : ""}
+        ${botanicalCard()}
+      </div>
+    </div>
+  </div>`;
+};
+
+BIND.focus = () => {
+  const UF = window.UniFocus, tap = UF ? UF.tap : (fn => fn), guard = UF ? UF.guard : ((_, fn) => fn());
+  bindItemActions();
+
+  $("#tplay").onclick = tap(() => T.toggle());
+  $("#treset").onclick = tap(() => guard("reset", () => T.reset()));
+  $("#tskip").onclick = tap(() => guard("skip", () => T.skip()));
+  $$("[data-mode]").forEach(b => b.onclick = tap(() => {
+    if (T.st.running && !confirm("Timer is running. Switch mode?")) return;
+    T.setMode(b.dataset.mode); render.force = true; render();
+  }));
+
+  $$("[data-pstyle]").forEach(b => b.onclick = tap(() => {
+    const next = b.dataset.pstyle;
+    if (next === "plant" && T.st.mode !== "focus") {
+      if (T.st.running && !confirm("A break timer is running. Switch to Focus mode to grow a plant?")) return;
+      T.setMode("focus");
+    }
+    S.settings.pomo.style = next;
+    persistSettings();
+    render.force = true; render();
+  }));
+
+  $$("[data-fxtheme]").forEach(b => b.onclick = () => {
+    const th = b.dataset.fxtheme;
+    S.settings.pomo.theme = th; persistSettings();
+    const st = $(".fx-studio"); if (st) st.dataset.theme = th;
+    const z = $("#zen"); if (z) z.dataset.theme = th;
+    $$("[data-fxtheme]").forEach(x => x.classList.toggle("on", x === b));
+    if (window.UniPip && window.UniPip.draw) { /* PiP refreshes on next loop */ }
+  });
+
+  $$("[data-species]").forEach(b => b.onclick = () => {
+    S.settings.pomo.species = b.dataset.species; persistSettings();
+    $$("[data-species]").forEach(x => x.classList.toggle("on", x === b));
+    tick();
+  });
+
+  const tc = $("#ptogclock");
+  if (tc) tc.onclick = () => {
+    S.settings.pomo.hidePlantClock = !S.settings.pomo.hidePlantClock;
+    persistSettings();
+    render.force = true; render();
+  };
+
+  $$("[data-qpreset]").forEach(b => b.onclick = () => {
+    if (!(UF ? UF.idle() : (!T.st.running && T.st.remaining == null))) return toast("Finish or reset the current session first");
+    const mins = Number(b.dataset.qpreset) || 25;
+    S.settings.pomo.focus = mins;
+    persistSettings();
+    T.setMode("focus");
+    toast(`⏱ Focus set to ${mins} min`);
+    render.force = true; render();
+  });
+
+  const stepDur = delta => {
+    if (!(UF ? UF.idle() : (!T.st.running && T.st.remaining == null))) return toast("Reset the timer to adjust duration");
+    const m = T.st.mode, max = m === "focus" ? 180 : m === "long" ? 90 : 60;
+    const cur = S.settings.pomo[m] || (m === "focus" ? 25 : m === "short" ? 5 : 15);
+    S.settings.pomo[m] = Math.min(max, Math.max(1, cur + delta));
+    persistSettings();
+    T.reset();
+    render.force = true; render();
+  };
+  if ($("#tmin5")) $("#tmin5").onclick = () => stepDur(-5);
+  if ($("#tplus5")) $("#tplus5").onclick = () => stepDur(5);
+
+  $("#tlink").onchange = e => { T.linkTask(e.target.value); P.cur = ""; saveP(); render.force = true; render(); };
+  $("#amb").onchange = e => AMB.set(e.target.value);
+  $("#vol").oninput = e => AMB.vol(Number(e.target.value));
+  if ($("#tchime")) $("#tchime").onclick = () => chime();
+  if ($("#tpip")) $("#tpip").onclick = e => window.UniPip && window.UniPip.toggle(e);
+  $("#tzen").onclick = () => zen();
+  if ($("#tadd")) $("#tadd").onclick = () => openTaskForm();
+  if ($("#gclear")) $("#gclear").onclick = () => { if (confirm("Clear the 🥀 withered counter?")) { save("uh_wilt", []); render.force = true; render(); } };
+
+  $$("[data-fxptab]").forEach(b => b.onclick = () => { S.ui.fxPlanTab = b.dataset.fxptab; render.force = true; render(); });
+  $$("[data-fxstab]").forEach(b => b.onclick = () => { S.ui.fxShieldTab = b.dataset.fxstab; render.force = true; render(); });
+  $$("[data-fxatab]").forEach(b => b.onclick = () => { S.ui.fxActTab = b.dataset.fxatab; render.force = true; render(); });
+
+  if (UF) {
+    $$("[data-method]").forEach(b => b.onclick = () => {
+      if (!UF.idle()) return toast("Finish or reset the current session first");
+      const m = UF.METHODS[b.dataset.method], p = S.settings.pomo;
+      Object.assign(p, { focus: m.f, short: m.s, long: m.l }); persistSettings(); T.reset();
+      toast(`${m.ico} ${m.name}: ${m.f} min focus · ${m.s} min break`); UF.redraw();
+    });
+    $$("[data-tech]").forEach(b => b.onclick = () => { UF.fx.tech = UF.fx.tech === b.dataset.tech ? "" : b.dataset.tech; UF.saveFx(); UF.redraw(); });
+    const g = $("#fxgoal"); if (g) g.oninput = () => { UF.fx.goal = g.value; UF.saveFx(); UF.fxTick(); };
+
+    const parkAdd = () => {
+      const i = $("#fxpark"), v = i && i.value.trim(); if (!v) return;
+      UF.fx.parking.unshift(v); UF.fx.parking = UF.fx.parking.slice(0, 30); UF.saveFx(); UF.redraw();
+      setTimeout(() => { const n = $("#fxpark"); if (n) n.focus(); }, 0);
+    };
+    if ($("#fxparkadd")) $("#fxparkadd").onclick = parkAdd;
+    if ($("#fxpark")) $("#fxpark").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); parkAdd(); } };
+    $$("[data-pdone]").forEach(b => b.onclick = () => { UF.fx.parking.splice(Number(b.dataset.pdone), 1); UF.saveFx(); UF.redraw(); });
+
+    if (UF.fx.pend) {
+      $$("[data-rate]").forEach(b => b.onclick = () => { UF.fx.pend.rate = Number(b.dataset.rate); UF.saveFx(); $$("[data-rate]").forEach(x => x.classList.toggle("on", x === b)); });
+      $("#fxlearn").oninput = e => { UF.fx.pend.learned = e.target.value; UF.saveFx(); };
+      $("#fxrskip").onclick = () => { UF.fx.pend = null; UF.saveFx(); UF.redraw(); };
+      $("#fxrsave").onclick = () => {
+        if (!UF.fx.pend.rate) return toast("Pick how focused you were 🙂");
+        const p = UF.fx.pend; UF.fx.journal.unshift({ id: p.id, d: p.d, m: p.m, goal: p.goal, tech: p.tech, rate: p.rate, learned: p.learned.trim() });
+        UF.fx.journal = UF.fx.journal.slice(0, 200); UF.fx.pend = null; UF.saveFx(); toast("📝 Saved to your study journal"); UF.redraw();
+      };
+    }
+  }
+  tick();
 };
 
 // ═════════ after every render ═════════
@@ -3994,7 +4616,7 @@ const wide = matchMedia("(min-width:1280px)");
 function polish(v) {
   $$(".card h3, .tile span", v).forEach(h => { const n = h.firstChild; if (n && n.nodeType === 3 && LEAD.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(LEAD, ""); });
   const w = $(".focuswrap", v), col = w && $(".fxcol", w);
-  if (col && wide.matches && !$(".fxmid", w)) {
+  if (col && wide.matches && !$(".fxmid", w) && !w.classList.contains("fx-grid")) {
     const mid = document.createElement("div"); mid.className = "fxcol fxmid";
     [...col.children].filter(c => c.id !== "tcard").forEach(c => mid.appendChild(c));
     col.after(mid); w.classList.add("three");
