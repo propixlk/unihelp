@@ -1,3 +1,7 @@
+/* UniHelp v12.0 — Combined Application Script (unihelp + dashboard + mail + focus + attendance-studio + modern) */
+
+
+/* ═════════════════ unihelp.js ═════════════════ */
 /* UniHelp — combined script (app + v6 + pip + focus + ai + plus + attach + chat + ui).
  * Files are joined in their original load order; nothing inside them was changed. */
 /* ═════════════════ app.js ═════════════════ */
@@ -3481,7 +3485,7 @@ document.addEventListener("change", e => {
   const t = e.target; if (!t || !t.id) return;
   if (t.id === "pqauto") { P.auto = t.checked; saveP(); }
   if (["slr", "frr", "wkt"].includes(t.id)) saveP();
-  if (t.id === "swk") { const sem = currentSem(), pl = semPlan(sem); if (pl) { const f = planForm(pl); f.weeks = Math.max(4, Math.min(24, parseInt(t.value, 10) || 14)); savePlanRow(sem, f); toast("Lecture weeks → " + f.weeks); redraw(); } }
+  if (t.id === "swk") { const sem = S.ui.attSem || currentSem(), pl = semPlan(sem); if (pl) { const f = planForm(pl); f.weeks = Math.max(4, Math.min(24, parseInt(t.value, 10) || 14)); savePlanRow(sem, f); toast("Lecture weeks → " + f.weeks); redraw(); } }
 });
 
 // ═════════ routes ═════════
@@ -4404,4 +4408,4509 @@ render = function () { _r.apply(this, arguments); try { polish($("#view")); } ca
 wide.addEventListener("change", () => { render.force = true; render(); });
 
 buildNav(); render.force = true; render();
+})();
+;
+
+/* ═════════════════ dashboard.js ═════════════════ */
+/* UniHelp v10 — "Midnight Atlas" dashboard layer (loads after unihelp.js).
+ * • Replaces the Home page with one clean dashboard where every number appears exactly once.
+ * • Modern SVG charts (rings, gradient bars, area lines, donut, day strip) that also upgrade Analytics / Attendance charts.
+ * • One orchestrated entrance per page change, count-up numbers, live countdowns. Respects "reduce motion".
+ * Nothing here touches sync, Pomodoro, PIN lock or Telegram logic. */
+/* ───────── v10.4 — Sticky notes: Notes page + dashboard card ─────────
+ * Placed BEFORE the dashboard code so window.UHNotes exists on the first render.
+ * Same "Quick Note" sheet and fields, so saving, offline queue, sync, calendar and Telegram reminders keep working.
+ * Colour + tilt come from the note ID. */
+(() => {
+"use strict";
+const REDUCED = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const SHEET = "Quick Note", COLORS = ["yellow", "pink", "mint", "sky", "lilac", "peach"];
+const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const seen = new Set();   // notes already on screen → only NEW notes play the drop-in
+window.addEventListener("hashchange", () => seen.clear());
+
+function when(r) {
+  const d = parseD(r.Date); if (!d) return null;
+  const hasT = !!r.Time, at = hasT ? withTime(d, r.Time) : null;
+  const diff = Math.round((sod(d) - sod(new Date())) / 864e5);
+  const day = diff === 0 ? "Today" : diff === 1 ? "Tomorrow" : diff === -1 ? "Yesterday" : fmtD(d);
+  return { text: day + (hasT ? " · " + fmtT(r.Time) : ""), bell: hasT, late: !isDone(r.Status) && (hasT ? at < new Date() : diff < 0), today: diff === 0 };
+}
+function noteHTML(r, mini) {
+  const h = hash(r.ID), c = COLORS[h % COLORS.length], rot = (((h >> 3) % 50) - 25) / 10;
+  const done = isDone(r.Status), w = when(r), det = r.other ? String(r.other) : "", id = esc(r.ID);
+  return `<article class="sn ${c}${mini ? " mini" : ""}${done ? " done" : ""}${w && w.late ? " late" : ""}" data-note="${id}" style="--rot:${rot}deg" tabindex="0" role="button" aria-label="Edit note">
+    <i class="pin"></i>
+    <div class="sn-t">${esc(r.Note)}</div>
+    ${det && !mini ? `<div class="sn-d">${esc(det.slice(0, 220))}</div>` : ""}
+    ${r.Link ? `<a class="sn-l" href="${esc(r.Link)}" target="_blank" rel="noopener">🔗 Link</a>` : ""}
+    <div class="sn-f">${w ? `<span class="sn-w"><span class="bell">${w.bell ? "⏰" : "📅"}</span> ${esc(w.text)}</span>` : "<span></span>"}
+      ${done ? `<button class="sn-b" data-sn-reopen="${id}" title="Reopen">↺</button>` : `<button class="sn-b ok" data-sn-done="${id}" title="Done">✓</button>`}</div>
+  </article>`;
+}
+const composer = () => `<form class="snq" id="snq" autocomplete="off"><span class="snq-ic">🗒</span>
+      <input id="snqi" maxlength="500" placeholder="Stick a quick note…" value="${esc(S.ui.snDraft || "")}" enterkeyhint="done">
+      <button class="btn pri" type="submit">📌 Add</button></form>`;
+
+VIEWS.notes = () => {
+  const f = S.ui.noteFilter || "pending", all = rows(SHEET).filter(r => r.ID);
+  const pend = all.filter(r => !isDone(r.Status)).length;
+  const list = (f === "pending" ? all.filter(r => !isDone(r.Status)) : all.slice());
+  const key = r => (r.Date || "") + " " + (r.Time || r.made_time || "");
+  list.sort((a, b) => (isDone(a.Status) - isDone(b.Status)) || key(b).localeCompare(key(a)));
+  return `${composer()}
+    <div class="chips"><button class="chip ${f === "pending" ? "on" : ""}" data-nf="pending">Pending (${pend})</button><button class="chip ${f === "all" ? "on" : ""}" data-nf="all">All (${all.length})</button></div>
+    ${list.length ? `<div class="snboard">${list.map(r => noteHTML(r)).join("")}</div>` : `<div class="snempty"><div class="big">🗒</div>${f === "pending" ? "Nothing stuck up — all clear! 🎉" : "No notes yet"}<div class="tiny">Type above and hit Enter to stick your first note.</div></div>`}
+    <div class="tiny" style="margin-top:10px">Tap a note to edit it. Add a date &amp; time (＋ button) to get a reminder 30 min before and on time. You can also send <b>/note text</b> to your bot.</div>
+    <button class="fab" id="fab" title="Note with date / time">＋</button>`;
+};
+
+// Dashboard card: pending notes, overdue / today first, newest next
+function dashCard(i) {
+  const key = r => (r.Date || "") + " " + (r.Time || r.made_time || "");
+  const rank = r => { const w = when(r); return w && w.late ? 0 : w && w.today ? 1 : 2; };
+  const all = rows(SHEET).filter(r => r.ID && !isDone(r.Status)).sort((a, b) => rank(a) - rank(b) || key(b).localeCompare(key(a)));
+  const shown = all.length > 5 ? all.slice(0, 4) : all, more = all.length - shown.length;   // 5 notes, or 4 + a "+N more" tile
+  const late = all.filter(r => rank(r) === 0).length;
+  return `<section class="card c12 snd" style="--i:${i}">
+    <div class="snd-h"><h3>🗒 Sticky notes <span class="pill acc">${all.length}</span>${late ? `<span class="pill bad">${late} overdue</span>` : ""}</h3><a class="small" href="#notes">All notes →</a></div>
+    ${composer()}
+    ${shown.length ? `<div class="snboard">${shown.map(r => noteHTML(r, true)).join("")}${more > 0 ? `<a class="sn mini more sky" href="#notes" style="--rot:1.5deg"><i class="pin"></i><span>+${more} more</span></a>` : ""}</div>`
+      : `<div class="snd-empty"><span class="big">🗒</span><b>Nothing stuck up</b><span class="tiny">Type above and press Enter — your quick reminders live here.</span></div>`}
+  </section>`;
+}
+
+function bindBoard() {
+  const q = $("#snq"), inp = $("#snqi");
+  if (q && inp) {
+    inp.oninput = () => { S.ui.snDraft = inp.value; };
+    q.onsubmit = e => {
+      e.preventDefault();
+      const v = inp.value.trim();
+      if (!v) { q.classList.remove("shake"); void q.offsetWidth; q.classList.add("shake"); inp.focus(); return; }
+      S.ui.snDraft = "";
+      upsert(SHEET, { ID: uid(), Note: v, Date: todayStr(), Time: "", Status: "Pending", Link: "", other: "", made_time: hm(new Date()) });
+      toast("Note stuck 📌");
+    };
+  }
+  $$("[data-sn-done]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.snDone, el = b.closest(".sn"), go = () => { upsert(SHEET, { ID: id, Status: "Done" }); toast("Note done ✓"); };
+    if (REDUCED || !el) return go();
+    b.disabled = true; el.classList.add("out"); setTimeout(go, 460);   // let it fly off, then save
+  });
+  $$("[data-sn-reopen]").forEach(b => b.onclick = e => { e.stopPropagation(); upsert(SHEET, { ID: b.dataset.snReopen, Status: "Pending" }); toast("Note reopened"); });
+  $$(".sn[data-note]").forEach(el => {
+    const open = () => openNoteForm(rows(SHEET).find(r => r.ID === el.dataset.note));
+    el.onclick = e => { if (!e.target.closest("button,a")) open(); };
+    el.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); open(); } };
+  });
+  let n = 0;   // staggered drop-in for notes that weren't on screen yet
+  $$(".sn").forEach(el => {
+    const id = el.dataset.note || "more"; if (seen.has(id)) return; seen.add(id);
+    el.style.setProperty("--d", (el.closest(".snd") ? 350 : 0) + Math.min(n++, 14) * 55 + "ms"); el.classList.add("pop");
+  });
+}
+BIND.notes = () => {
+  $$("[data-nf]").forEach(b => b.onclick = () => { S.ui.noteFilter = b.dataset.nf; render.force = true; render(); });
+  $("#fab").onclick = () => openNoteForm();
+  bindBoard();
+};
+window.UHNotes = { card: dashCard, bind: bindBoard };
+
+// a sync / refresh re-draws the page: keep what the person is typing and where the cursor is
+const _rn = render;
+render = function () {
+  const ae = document.activeElement, keep = ae && ae.id === "snqi" ? [ae.selectionStart, ae.selectionEnd] : null;
+  _rn.apply(this, arguments);
+  if (keep) { const n = $("#snqi"); if (n) { n.focus(); try { n.setSelectionRange(keep[0], keep[1]); } catch (e) { } } }
+};
+render.force = _rn.force;
+})();
+
+(() => {
+"use strict";
+const prevHome = VIEWS.home, prevBind = BIND.home;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const REDUCED = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const pcol = p => p == null ? "var(--tx3)" : p < 80 ? "var(--bad)" : p < 90 ? "var(--warn)" : "var(--ok)";
+let gid = 0;
+
+// ───────────── palette for every chart in the app ─────────────
+COLORS.splice(0, COLORS.length, "#5aa2ff", "#2fd39a", "#fbbf24", "#fb7185", "#22d3ee", "#a78bfa", "#ff7a59", "#f472b6", "#a3e635", "#60a5fa");
+const SHINE = id => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
+
+// ───────────── chart primitives (no libraries → works offline) ─────────────
+function ring(p, o = {}) {
+  const s = o.size || 120, st = o.stroke || 10, r = (s - st) / 2, C = 2 * Math.PI * r, id = "rg" + (++gid), v = clamp(p || 0, 0, 100) / 100;
+  return `<svg class="ring2" viewBox="0 0 ${s} ${s}" width="${s}" height="${s}" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${o.a || "#3b82f6"}"/><stop offset="1" stop-color="${o.b || "#22d3ee"}"/></linearGradient></defs>
+    <circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${st}"/>
+    <circle class="arc" cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="url(#${id})" stroke-width="${st}" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - v)}" style="--c:${C}" transform="rotate(-90 ${s / 2} ${s / 2})"/></svg>`;
+}
+function spark(vals, { color = "#5aa2ff", h = 46, w = 140 } = {}) {
+  if (!vals.length) return "";
+  const mx = Math.max(1, ...vals), X = i => vals.length > 1 ? i / (vals.length - 1) * w : w / 2, Y = v => h - 5 - (h - 12) * v / mx, id = "sp" + (++gid);
+  const pts = vals.map((v, i) => [X(i), Y(v)]);
+  let d = `M${pts[0][0]},${pts[0][1]}`; for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], cx = (x0 + x1) / 2; d += ` C${cx},${y0} ${cx},${y1} ${x1},${y1}`; }
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".38"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    <path class="sfill" d="${d} L${w},${h} L0,${h} Z" fill="url(#${id})"/><path class="sline" pathLength="1" d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+    <circle class="sdot" cx="${pts[pts.length - 1][0]}" cy="${pts[pts.length - 1][1]}" r="2.8" fill="${color}"/></svg>`;
+}
+/** Modern replacements for the old helpers (same signatures, so Analytics / Attendance pages upgrade automatically). */
+bars = function (items, { h = 150, slot = 46, bw = 26, ref, max, fmt = v => v } = {}) {
+  const w = Math.max(items.length * slot + 20, 280), m = max || Math.max(1, ...items.map(i => i.v)), top = 18, bh = h - top - 22, sh = "sh" + (++gid);
+  let s = `<svg class="ch" viewBox="0 0 ${w} ${h}" style="width:100%;min-width:${Math.min(w, 300)}px;height:auto"><defs>${SHINE(sh)}</defs>`;
+  [0, .5, 1].forEach(g => { const y = top + bh * (1 - g); s += `<line x1="0" x2="${w}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.07)" ${g ? 'stroke-dasharray="2 5"' : ""}/>`; });
+  if (ref != null) { const y = top + bh * (1 - ref / m); s += `<line x1="0" x2="${w}" y1="${y}" y2="${y}" stroke="var(--warn)" stroke-dasharray="5 4" opacity=".9"/><text x="${w - 2}" y="${y - 4}" text-anchor="end" font-size="10" fill="var(--warn)">${ref}</text>`; }
+  items.forEach((it, i) => {
+    const x = 10 + i * slot + (slot - bw) / 2, vh = bh * it.v / m, y = top + bh - vh, hh = Math.max(vh, 2);
+    s += `<g class="cbar" style="--i:${i}"><rect x="${x}" y="${y}" width="${bw}" height="${hh}" rx="${Math.min(7, bw / 2)}" fill="${it.c || "var(--acc)"}"/><rect x="${x}" y="${y}" width="${bw}" height="${hh}" rx="${Math.min(7, bw / 2)}" fill="url(#${sh})"/><title>${esc(it.l)}: ${it.v}</title></g>`;
+    if (slot >= 34) s += `<text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--tx2)">${fmt(it.v)}</text>`;
+    s += `<text x="${x + bw / 2}" y="${h - 6}" text-anchor="middle" font-size="${slot < 30 ? 8.5 : 10}" fill="var(--tx3)">${esc(it.l)}</text>`;
+  });
+  return `<div class="scrollx">${s}</svg></div>`;
+};
+donut = function (parts, center = "") {
+  const tot = parts.reduce((a, p) => a + p.v, 0) || 1, R = 56, C = 2 * Math.PI * R, live = parts.filter(p => p.v > 0), gap = live.length > 1 ? 3 : 0; let off = 0;
+  const segs = live.map((p, i) => { const len = p.v / tot * C; const s = `<circle class="seg" style="--i:${i}" r="${R}" cx="80" cy="80" fill="none" stroke="${p.c}" stroke-width="16" stroke-linecap="butt" stroke-dasharray="${Math.max(0.5, len - gap)} ${C - len + gap}" stroke-dashoffset="${-off}" transform="rotate(-90 80 80)"><title>${esc(p.l || "")}: ${esc(p.t ?? p.v)}</title></circle>`; off += len; return s; }).join("");
+  return `<svg class="ch donut2" viewBox="0 0 160 160" style="width:150px;max-width:100%"><circle r="${R}" cx="80" cy="80" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="16"/>${segs}<text x="80" y="87" text-anchor="middle" fill="var(--tx)" font-size="22" font-weight="750" letter-spacing="-.5">${center}</text></svg>`;
+};
+lineChart = function (pts, { h = 150, ref } = {}) {
+  const slot = 44, w = Math.max(pts.length * slot + 30, 280), top = 14, bh = h - top - 24, X = i => 24 + i * slot, Y = v => top + bh * (1 - v / 100), id = "lc" + (++gid);
+  const valid = pts.map((p, i) => p.v == null ? null : [X(i), Y(p.v)]).filter(Boolean);
+  let s = `<svg class="ch" viewBox="0 0 ${w} ${h}" style="width:100%;min-width:${Math.min(w, 300)}px;height:auto"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa2ff" stop-opacity=".35"/><stop offset="1" stop-color="#5aa2ff" stop-opacity="0"/></linearGradient></defs>`;
+  [0, 50, 100].forEach(g => s += `<line x1="0" x2="${w}" y1="${Y(g)}" y2="${Y(g)}" stroke="rgba(255,255,255,.07)" stroke-dasharray="2 5"/><text x="2" y="${Y(g) - 3}" font-size="9" fill="var(--tx3)">${g}%</text>`);
+  if (ref != null) s += `<line x1="0" x2="${w}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="var(--warn)" stroke-dasharray="5 4"/>`;
+  if (valid.length) {
+    let d = `M${valid[0][0]},${valid[0][1]}`; for (let i = 1; i < valid.length; i++) { const [x0, y0] = valid[i - 1], [x1, y1] = valid[i], cx = (x0 + x1) / 2; d += ` C${cx},${y0} ${cx},${y1} ${x1},${y1}`; }
+    s += `<path class="sfill" d="${d} L${valid[valid.length - 1][0]},${top + bh} L${valid[0][0]},${top + bh} Z" fill="url(#${id})"/><path class="sline" pathLength="1" d="${d}" fill="none" stroke="var(--acc)" stroke-width="2.6" stroke-linecap="round"/>` + valid.map((p, i) => `<circle class="sdot" style="--i:${i}" cx="${p[0]}" cy="${p[1]}" r="3.6" fill="var(--bg)" stroke="var(--acc)" stroke-width="2"/>`).join("");
+  }
+  pts.forEach((p, i) => s += `<text x="${X(i)}" y="${h - 6}" text-anchor="middle" font-size="10" fill="var(--tx3)">${esc(p.l)}</text>`);
+  return `<div class="scrollx">${s}</svg></div>`;
+};
+
+// ───────────── small data helpers ─────────────
+const name = () => { try { return (window.UniAI && UniAI.cfg().name) || "Lahiru"; } catch { return "Lahiru"; } };
+const fmtH = h => { const m = Math.round(h * 60); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? " " + (m % 60) + "m" : ""}` : m + "m"; };
+function sleepList() {
+  const r = rows("Sleep"), loc = (load("uh_plus", {}) || {}).sleep || [];
+  const list = (r.length ? r.map(x => ({ d: String(x.Date).slice(0, 10), h: Number(x.Hours) || 0 })) : loc.map(x => ({ d: x.d, h: Number(x.h) || 0 }))).filter(x => x.d && x.h > 0);
+  return list.sort((a, b) => a.d.localeCompare(b.d));
+}
+const sleepGoal = () => Number(((load("uh_plus", {}) || {}).set || {}).sleepH) || Number((rows("PlusSettings")[0] || {})["Sleep Hours"]) || 8;
+const kindColor = { lec: "var(--acc)", extra: "var(--ok)", exam: "var(--bad)", task: "var(--warn)", note: "var(--vio)" };
+const kindLabel = { lec: "Lecture", extra: "Extra", exam: "Exam", task: "Task", note: "Note" };
+const upDate = (a, b) => a.k.date - b.k.date;
+function cdText(ms) {
+  const m = Math.floor(Math.abs(ms) / 60000), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mi = m % 60;
+  return ms < 0 ? "started" : d ? `${d}d ${h}h` : h ? `${h}h ${mi}m` : mi ? `${mi}m` : "now";
+}
+
+// ───────────── Home pieces ─────────────
+function dayStrip(items, now) {
+  const timed = items.filter(a => !a.noTime && a.t);
+  if (!timed.length) return "";
+  const ev = timed.map(a => { const s = a.t.getTime(); let e = a.end ? withTime(a.t, a.end).getTime() : s + (a.kind === "lec" || a.kind === "extra" ? 3600000 : 1800000); if (e <= s) e = s + 3600000; return { a, s, e }; }).sort((x, y) => x.s - y.s);
+  const d0 = sod(now).getTime(), hr = t => (t - d0) / 3600000;
+  const lo = Math.floor(Math.min(6, ...ev.map(x => hr(x.s)))), hi = Math.ceil(Math.max(22, ...ev.map(x => hr(x.e)))), span = hi - lo, lanes = [0, 0];
+  const blocks = ev.map(x => { const ln = lanes[0] <= x.s ? 0 : 1; lanes[ln] = x.e; return `<i class="dl-b" style="left:${(hr(x.s) - lo) / span * 100}%;width:${Math.max(1.6, (hr(x.e) - hr(x.s)) / span * 100)}%;top:${ln * 17}px;--k:${kindColor[x.a.kind] || "var(--acc)"}" title="${esc(x.a.title)} · ${esc(fmtT(hm(x.a.t)))}"></i>`; }).join("");
+  const ticks = []; for (let h = Math.ceil(lo / 3) * 3; h <= hi; h += 3) ticks.push(`<span style="left:${(h - lo) / span * 100}%">${h % 12 || 12}${h >= 12 && h < 24 ? "p" : "a"}</span>`);
+  const nowPos = hr(now.getTime());
+  return `<div class="dayline" data-lo="${lo}" data-span="${span}"><div class="dl-track">${blocks}${nowPos >= lo && nowPos <= hi ? `<b class="dl-now" style="left:${(nowPos - lo) / span * 100}%"></b>` : ""}</div><div class="dl-ticks">${ticks.join("")}</div></div>`;
+}
+function heroCard(now, today, tmr, i) {
+  const hr = now.getHours(), greet = hr < 5 ? "Good night" : hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : hr < 21 ? "Good evening" : "Good night";
+  const next = today.find(a => !a.noTime && a.t > now) || tmr.find(a => !a.noTime), sameDayNext = next && sameDay(next.t, now);
+  const hol = holidaysOn(now, holidayMap()), noData = !Object.keys(S.data).length;
+  return `<section class="card hero2 c8" style="--i:${i}">
+    <div class="hchips"><span class="date">${esc(DAYS[now.getDay()])}, ${now.getDate()} ${esc(MONTHS[now.getMonth()])} ${now.getFullYear()}</span>${currentSem() ? `<span class="pill acc">${esc(currentSem())}</span>` : ""}${hol.length ? `<span class="pill bad">🎌 ${esc(hol[0])}</span>` : ""}</div>
+    <h2>${greet}, ${esc(name())}</h2>
+    ${noData ? `<div class="next"><div class="nem">👋</div><div class="nb"><div class="nt">Welcome to UniHelp</div><div class="ns">Connect your Google Sheet to load your timetable, tasks and exams.</div></div><a class="btn pri" href="#settings">Open settings</a></div>`
+    : next ? `<div class="next"><div class="nem" style="--k:${kindColor[next.kind] || "var(--acc)"}">${next.emoji}</div><div class="nb"><div class="nt">${esc(next.title)}</div><div class="ns">${sameDayNext ? "Next up today" : "First up tomorrow"} · ${esc(fmtT(hm(next.t)))}${next.meta ? " · " + esc(next.meta) : ""}</div></div><div class="ncd"><b data-t="${next.t.getTime()}">${cdText(next.t - now)}</b><span>to go</span></div></div>`
+    : `<div class="next"><div class="nem">🎉</div><div class="nb"><div class="nt">You're clear for now</div><div class="ns">Nothing else is scheduled — a good time to get ahead.</div></div></div>`}
+    ${dayStrip(today, now)}
+    <div class="hero-act"><button class="btn pri" id="qadd" type="button">＋ Quick add</button><a class="btn" href="#schedule">Open calendar</a></div></section>`;
+}
+function focusCard(fs, i) {
+  const goal = S.settings.pomo.goal || 8, p = fs.todaySessions / goal * 100;
+  return `<section class="card c4 focusnow" style="--i:${i}"><h3>Focus today<span class="sp"></span><a class="small" href="#analytics">Analytics</a></h3>
+    <div class="fring">${ring(p, { size: 148, stroke: 12, a: "#ff7a59", b: "#fbbf24" })}<div class="fc"><b data-count="${fs.todayMin}">${fs.todayMin}</b><span>minutes</span></div></div>
+    <div class="fmeta"><span><b>${fs.todaySessions}</b> of ${goal} sessions</span><span class="tiny">${fs.todaySessions >= goal ? "Goal reached 🎯" : `${goal - fs.todaySessions} to go`}</span></div>
+    <a class="btn tom" href="#focus">▶ Start focus</a></section>`;
+}
+// Academic stress score for the next 7 days — same formula as the Plan page's "Academic stress" card
+function stressNow(now) {
+  let score = 0, ex = 0, dl = 0, tk = 0, ov = 0; const per = Array(7).fill(0);
+  rows("Main Table").forEach(r => {
+    if (!r.ID || isDone(r.Status)) return; const k = mainKey(r); if (!k) return; const n = dayDiff(now, k.date), t = norm(r.Type);
+    if (n < 0) { if (n >= -14) { ov++; score += 2; } return; }
+    if (n > 6 || t === "event") return;
+    const near = n <= 1 ? 1.5 : n <= 3 ? 1.2 : 1, hi = r.Priority === "High" ? 1.3 : 1; let w;
+    if (isExamType(r.Type)) { ex++; w = 6; } else if (["assignment", "report", "presentation"].includes(t)) { dl++; w = 3.5; } else if (["quiz", "tutorial", "practical", "lab"].includes(t)) { tk++; w = 2; } else { tk++; w = 1; }
+    score += w * near * hi; per[n] += w * near * hi;
+  });
+  const lv = score < 6 ? ["Low", "😌", "var(--ok)", "#2fd39a"] : score < 13 ? ["Moderate", "🙂", "var(--warn)", "#fbbf24"] : score < 22 ? ["High", "😰", "var(--tomato)", "#ff7a59"] : ["Very high", "🤯", "var(--bad)", "#fb7185"];
+  return { score, label: lv[0], emoji: lv[1], col: lv[2], hex: lv[3], ex, dl, tk, ov, per };
+}
+function kpiCards(now, i0) {
+  const open = [], per = Array(7).fill(0); let over = 0, week = 0, exam = null;
+  rows("Main Table").forEach(r => { if (!r.ID || isDone(r.Status)) return; open.push(r); const k = mainKey(r); if (!k) return; const n = dayDiff(now, k.date);
+    if (n < 0) over++; else if (n <= 6) { per[n]++; week++; }
+    if (n >= 0 && isExamType(r.Type) && (!exam || n < exam.n)) exam = { n, r }; });
+  const fs = focusStats(), st = stressNow(now);
+  const K = (cls, href, icon, col, label, val, small, sub, extra = "") => `<a class="card kpi2 c3 ${cls}" href="${href}" style="--i:${i0++};--t:${col}"><div class="kl"><span class="kico">${icon}</span>${label}</div><div class="kv">${val}${small ? `<small>${small}</small>` : ""}</div><div class="ks">${sub}</div>${extra}</a>`;
+  return [
+    K(over ? "warnk" : "", "#tasks", "✅", "var(--acc)", "Open tasks", `<span data-count="${open.length}">${open.length}</span>`, "", `${week} due this week${over ? ` · <b class="neg">${over} overdue</b>` : ""}`, spark(per, { color: "#5aa2ff" })),
+    K(exam && exam.n <= 3 ? "crit" : "", "#schedule", "📝", "var(--bad)", "Next exam", exam ? (exam.n === 0 ? "Today" : `<span data-count="${exam.n}">${exam.n}</span>`) : "—", exam && exam.n ? (exam.n === 1 ? "day" : "days") : "", exam ? esc(exam.r.Name || subjName(exam.r.Subject)) : "No exams scheduled"),
+    K("", "#focus", "🔥", "var(--tomato)", "Focus streak", `<span data-count="${fs.streak}">${fs.streak}</span>`, fs.streak === 1 ? "day" : "days", `${(fs.weekMin / 60).toFixed(1)} h in the last 7 days`),
+    K(st.score >= 22 ? "crit" : st.score >= 13 ? "warnk" : "", "#plan", "🧠", st.col, "Academic stress", `<span class="kvs">${st.emoji} ${st.label}</span>`, "", st.ex || st.dl || st.tk || st.ov ? `${st.ex} exam · ${st.dl} deadline · ${st.tk} task${st.ov ? ` · <b class="neg">${st.ov} overdue</b>` : ""}` : "Light week ahead", st.per.some(v => v > 0) ? spark(st.per, { color: st.hex }) : "")
+  ].join("");
+}
+function agendaCard(now, today, tmr, i) {
+  const tab = S.ui.dayTab === "tomorrow" ? "tomorrow" : "today", list = tab === "today" ? today : tmr, day = tab === "today" ? now : new Date(now.getTime() + 864e5);
+  const row = a => {
+    const end = !a.noTime && a.end ? withTime(a.t, a.end) : null, isNow = tab === "today" && !a.noTime && a.t <= now && now < (end || new Date(a.t.getTime() + 36e5)), past = tab === "today" && !isNow && (a.noTime ? false : (end || a.t) < now);
+    const time = a.noTime ? "All day" : fmtT(hm(a.t)), acts = a.sheet === "Main Table" ? `<div class="acts"><button class="btn sm" data-done="${esc(a.row.ID)}" title="Mark done">✓</button><button class="btn sm" data-focus="${esc(a.row.ID)}" title="Focus on this">▶</button></div>` : a.sheet === "Quick Note" ? `<div class="acts"><button class="btn sm" data-ndone="${esc(a.row.ID)}" title="Done">✓</button></div>` : "";
+    return `<div class="tl-i ${isNow ? "now" : ""} ${past ? "past" : ""}" style="--k:${kindColor[a.kind] || "var(--acc)"}"><div class="tl-t">${esc(time)}${a.end && !a.noTime ? `<small>${esc(fmtT(a.end))}</small>` : ""}</div><div class="tl-n"><i></i></div>
+      <div class="tl-b"><div class="tl-h"><span class="tt">${esc(a.title)}</span>${isNow ? `<span class="pill ok">Now</span>` : `<span class="kb">${kindLabel[a.kind] || ""}</span>`}</div>${a.meta ? `<div class="mt">${esc(a.meta)}</div>` : ""}</div>${acts}</div>`;
+  };
+  return `<section class="card c7" style="--i:${i}"><h3>Schedule<span class="sp"></span><div class="seg2" role="tablist"><button type="button" role="tab" data-dtab="today" class="${tab === "today" ? "on" : ""}">Today<i>${today.length}</i></button><button type="button" role="tab" data-dtab="tomorrow" class="${tab === "tomorrow" ? "on" : ""}">Tomorrow<i>${tmr.length}</i></button></div></h3>
+    ${list.length ? `<div class="tl">${list.map(row).join("")}</div>` : `<div class="empty2"><div class="eic">🌤</div><b>Nothing scheduled ${tab === "today" ? "today" : "tomorrow"}</b><span>${esc(fmtD(day))} is open — a good slot for a focus session.</span><a class="btn sm" href="#focus">Start focus</a></div>`}</section>`;
+}
+function upcomingCard(now, i) {
+  const up = [];
+  rows("Main Table").forEach(r => { if (!r.ID || isDone(r.Status)) return; const k = mainKey(r); if (!k) return; const n = dayDiff(now, k.date), ex = isExamType(r.Type);
+    if (n < 0) { if (n >= -45) up.push({ r, k, n, t: "over" }); } else if (ex ? n <= 30 : n <= 14) up.push({ r, k, n, t: ex ? "exam" : "due" }); });
+  up.sort(upDate);
+  const cnt = t => up.filter(x => x.t === t).length, F = ["all", "exam", "due", "over"], f = F.includes(S.ui.upF) ? S.ui.upF : "all", LB = { all: "All", exam: "Exams", due: "Due", over: "Overdue" };
+  const chip = (c, n) => c === "all" || n ? `<button type="button" class="chip ${f === c ? "on" : ""} ${c === "over" ? "warn" : ""}" data-upf="${c}">${LB[c]}${c === "all" ? "" : ` <i>${n}</i>`}</button>` : "";
+  const line = x => {
+    const { r, k, n } = x, hot = x.t === "over" || n <= 1 || (x.t === "exam" && n <= 7), mid = !hot && (n <= 4 || x.t === "exam" && n <= 14);
+    const cd = n < 0 ? `${-n}d late` : n === 0 ? (k.hasTime && k.date > now ? "in " + cdText(k.date - now) : "Today") : n === 1 ? "Tomorrow" : `${n} days`;
+    return `<div class="up ${x.t}" data-ut="${x.t}"><div class="up-d"><b>${k.date.getDate()}</b><span>${esc(MONTHS[k.date.getMonth()])}</span></div>
+      <div class="bd"><div class="tt">${typeEmoji(r.Type)} ${esc(r.Name || r.Type)}</div><div class="mt">${r.Subject ? esc(subjName(r.Subject)) + " · " : ""}${k.hasTime ? esc(fmtT(k.time)) : esc(DAYS[k.date.getDay()].slice(0, 3))}</div></div>
+      <span class="up-c ${hot ? "red" : mid ? "org" : "grn"}" ${n === 0 && k.hasTime ? `data-due="${k.date.getTime()}"` : ""}>${cd}</span>
+      <div class="acts"><button class="btn sm" data-done="${esc(r.ID)}" title="Mark done">✓</button><button class="btn sm" data-focus="${esc(r.ID)}" title="Study for this">▶</button></div></div>`;
+  };
+  const shown = up.slice(0, 14);
+  return `<section class="card c5 upcard" style="--i:${i}" data-uf="${f}"><h3>Coming up<span class="sp"></span><a class="small" href="#tasks">All tasks</a></h3>
+    <div class="chips" style="margin-bottom:6px">${chip("all", up.length)}${chip("exam", cnt("exam"))}${chip("due", cnt("due"))}${chip("over", cnt("over"))}</div>
+    ${shown.length ? `<div class="uplist">${shown.map(line).join("")}</div>${up.length > shown.length ? `<div class="tiny" style="padding-top:8px">+${up.length - shown.length} more in Tasks</div>` : ""}` : `<div class="empty2"><div class="eic">🎉</div><b>All caught up</b><span>No exams, deadlines or overdue tasks.</span></div>`}</section>`;
+}
+function focusTrendCard(fs, i) {
+  const goalMin = (S.settings.pomo.goal || 8) * (S.settings.pomo.focus || 25), items = fs.last7.map((x, j) => ({ l: DAYS[x.d.getDay()].slice(0, 1), v: x.min, tip: fmtD(x.d), today: j === 6 }));
+  const mx = Math.max(goalMin * 1.1, ...items.map(x => x.v), 30), W = 300, H = 150, top = 16, bh = H - top - 22, slot = W / 7, bw = 24, sh = "fs" + (++gid), gr = "fg" + gid, gy = top + bh * (1 - goalMin / mx);
+  let s = `<svg class="ch" viewBox="0 0 ${W} ${H}"><defs>${SHINE(sh)}<linearGradient id="${gr}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a59"/><stop offset="1" stop-color="#ff5f8a"/></linearGradient></defs>`;
+  [0, .5, 1].forEach(g => { const y = top + bh * (1 - g); s += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.07)" ${g ? 'stroke-dasharray="2 5"' : ""}/>`; });
+  s += `<line x1="0" x2="${W}" y1="${gy}" y2="${gy}" stroke="var(--warn)" stroke-dasharray="5 4" opacity=".8"/><text x="${W - 2}" y="${gy - 4}" text-anchor="end" font-size="9.5" fill="var(--warn)">goal ${goalMin}m</text>`;
+  items.forEach((it, j) => { const x = j * slot + (slot - bw) / 2, vh = bh * it.v / mx, y = top + bh - vh, hh = Math.max(vh, 2.5);
+    s += `<g class="cbar ${it.today ? "tdy" : ""}" style="--i:${j}"><rect x="${x}" y="${y}" width="${bw}" height="${hh}" rx="7" fill="url(#${gr})" opacity="${it.today ? 1 : .72}"/><rect x="${x}" y="${y}" width="${bw}" height="${hh}" rx="7" fill="url(#${sh})"/><title>${esc(it.tip)}: ${it.v} min</title></g>`;
+    if (it.v) s += `<text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--tx2)">${it.v}</text>`;
+    s += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="10.5" fill="${it.today ? "var(--tx)" : "var(--tx3)"}" font-weight="${it.today ? 700 : 400}">${it.l}</text>`; });
+  const prev = fs.weekMin; // same 7-day window total
+  const best = items.reduce((b, x) => x.v > b.v ? x : b, { v: 0 });
+  return `<section class="card c4" style="--i:${i}"><h3>Focus · last 7 days<span class="sp"></span><span class="tiny">${(prev / 60).toFixed(1)} h total</span></h3>${s}</svg>
+    <div class="tiny">${best.v ? `Best day ${esc(best.tip)} · ${best.v} min` : "No sessions yet — start your first Pomodoro."}</div></section>`;
+}
+function taskProgressCard(now, i) {
+  let done = 0, pend = 0, over = 0, lost = 0;
+  rows("Main Table").forEach(r => { if (!r.ID) return; const n = norm(r.Status);
+    if (/missed|cancel/.test(n)) { lost++; return; } if (isDone(r.Status)) { done++; return; }
+    const k = mainKey(r); if (k && dayDiff(now, k.date) < 0) over++; else pend++; });
+  const tot = done + pend + over + lost, pct = tot ? Math.round(done / tot * 100) : 0;
+  const parts = [{ l: "Done", v: done, c: "#2fd39a" }, { l: "Pending", v: pend, c: "#5aa2ff" }, { l: "Overdue", v: over, c: "#fb7185" }, { l: "Missed / cancelled", v: lost, c: "#6e7a9b" }];
+  return `<section class="card c4" style="--i:${i}"><h3>Task progress<span class="sp"></span><a class="small" href="#tasks">Open</a></h3>
+    ${tot ? `<div class="dnrow">${donut(parts, pct + "%")}<div class="legend">${parts.map(p => `<div><i style="background:${p.c}"></i><span class="sp">${p.l}</span><b>${p.v}</b></div>`).join("")}</div></div><div class="tiny">${done} of ${tot} tasks completed</div>` : `<div class="empty2"><div class="eic">🗂</div><b>No tasks yet</b><span>Add one with Quick add.</span></div>`}</section>`;
+}
+function attendanceCard(i) {
+  const att = attendanceStats(currentSem()), codes = Object.keys(att).filter(c => att[c].total).sort((a, b) => att[a].pct - att[b].pct); let P = 0, T = 0; codes.forEach(c => { P += att[c].present; T += att[c].total; });
+  const ap = T ? P / T * 100 : null, low = codes.filter(c => att[c].pct < 80).length;
+  const pill = v => { const need = v.pct < 80 ? Math.ceil((.8 * v.total - v.present) / .2 - 1e-9) : 0, skip = Math.max(0, Math.floor(v.present / .8 - v.total + 1e-9)); return need ? `<span class="pill bad">Attend ${need} in a row</span>` : skip === 0 ? `<span class="pill warn">Can't skip any</span>` : `<span class="pill ok">Can skip ${skip}</span>`; };
+  return `<section class="card c4 attc" style="--i:${i}"><h3>Attendance<span class="sp"></span><a class="small" href="#attendance">Details</a></h3>
+    ${codes.length ? `<div class="attrow"><div class="fring sm">${ring(ap, { size: 84, stroke: 9, a: ap < 80 ? "#fb7185" : "#2fd39a", b: ap < 80 ? "#fbbf24" : "#22d3ee" })}<div class="fc"><b>${ap.toFixed(0)}%</b></div></div>
+      <div class="attsum"><b>${low ? `${low} subject${low === 1 ? "" : "s"} below 80%` : "All subjects on track"}</b><span class="tiny">${P} of ${T} lectures attended</span></div></div>
+      <div class="arows">${codes.map((c, j) => { const v = att[c]; return `<div class="arow"><div class="an"><span>${esc(subjName(c))}</span><b style="color:${pcol(v.pct)}">${v.pct.toFixed(0)}%</b></div><div class="atrk"><i style="width:${v.pct}%;background:${pcol(v.pct)};--i:${j}"></i><u></u></div>${pill(v)}</div>`; }).join("")}</div>`
+    : `<div class="empty2"><div class="eic">🎓</div><b>No attendance yet</b><span>Mark lectures from the Schedule page.</span></div>`}</section>`;
+}
+
+// ───────────── legacy cards we keep (AI message, what-to-study-now, alerts, semester timeline, month calendar) ─────────────
+function legacy() {
+  const t = document.createElement("template"); try { t.innerHTML = prevHome(); } catch (e) { return {}; }
+  const q = s => t.content.querySelector(s), cards = [...t.content.querySelectorAll(".card")];
+  const phase = cards.find(c => c.querySelector('a[href="#semcal"]') && !c.querySelector("h3 .sp") && !c.matches(".alertcard,.hero"));
+  const cal = cards.find(c => c.querySelector(".mcal"));
+  const prep = (e, cls, i) => { if (!e) return ""; e.removeAttribute("style"); e.classList.add(cls); e.style.setProperty("--i", i); return e.outerHTML; };
+  return { alert: q(".alertcard"), now: q(".nowcard"), ai: q(".aidaily"), phase, cal, prep };
+}
+
+// ───────────── v10.2: Semester timeline + month calendar merged into one card, and a modern "Today's message" card ─────────────
+// ───────────── v10.3: calendar views — Month (default) / Week / Day ─────────────
+const CV = () => S.ui.calView || "month";
+const calTabs = () => `<div class="cvtabs" role="tablist">${[["month", "Month"], ["week", "Week"], ["day", "Day"]].map(([k, l]) => `<button type="button" role="tab" aria-selected="${CV() === k}" class="${CV() === k ? "on" : ""}" data-cview="${k}">${l}</button>`).join("")}</div>`;
+const calNav = title => `<div class="row"><button class="btn sm" data-cvn="-1" aria-label="Previous">‹</button><b class="sp" style="text-align:center;font-size:16px">${title}</b><button class="btn sm" data-cvt="1">Today</button><button class="btn sm" data-cvn="1" aria-label="Next">›</button></div>`;
+const calAnchor = () => S.ui.calSel ? parseD(S.ui.calSel) : sod(new Date());
+function calWeek() {
+  const now = new Date(), a = sod(calAnchor()), start = new Date(a); start.setDate(a.getDate() - ((a.getDay() + 6) % 7));
+  const end = new Date(start); end.setDate(start.getDate() + 6);
+  const hmap = holidayMap(), fx = S.ui.cvFx; S.ui.cvFx = 0;
+  const title = start.getMonth() === end.getMonth() ? `${MONTHS[start.getMonth()]} ${start.getDate()} – ${end.getDate()}, ${end.getFullYear()}` : `${MONTHS[start.getMonth()]} ${start.getDate()} – ${MONTHS[end.getMonth()]} ${end.getDate()}, ${end.getFullYear()}`;
+  let rowsH = "";
+  for (let n = 0; n < 7; n++) {
+    const d = new Date(start); d.setDate(start.getDate() + n);
+    const items = agenda(d), hol = holidaysOn(d, hmap);
+    const chips = items.map(x => `<span class="wk-i" style="--k:${kindColor[x.kind] || "var(--acc)"}" title="${esc(kindLabel[x.kind] || "")}">${x.noTime ? "" : `<b>${esc(fmtT(hm(x.t)))}</b>`}<span>${esc(x.title)}</span></span>`).join("");
+    rowsH += `<div class="wk-r ${sameDay(d, now) ? "t" : ""} ${sameDay(d, a) ? "sel" : ""}" data-wday="${ymd(d)}" style="--n:${n}" tabindex="0" role="button" aria-label="Open ${esc(fmtD(d))}">
+      <div class="wk-d"><span>${DAYS[d.getDay()].slice(0, 3)}</span><b>${d.getDate()}</b></div>
+      <div class="wk-items">${hol.length ? `<span class="pill bad">🎌 ${esc(hol[0])}</span>` : ""}${chips || (hol.length ? "" : `<span class="wk-none">Free day</span>`)}</div></div>`;
+  }
+  return `${calNav(esc(title))}<div class="wk ${fx ? "fx" : ""}">${rowsH}</div>`;
+}
+function calDay() {
+  const d = sod(calAnchor()), now = new Date(), items = agenda(d), hol = holidaysOn(d, holidayMap()), fx = S.ui.cvFx; S.ui.cvFx = 0;
+  const rel = sameDay(d, now) ? " · Today" : sameDay(d, new Date(now.getTime() + 864e5)) ? " · Tomorrow" : "";
+  return `${calNav(esc(fmtD(d) + ", " + d.getFullYear() + rel))}
+    <div class="dv ${fx ? "fx" : ""}">${hol.map(h => `<span class="pill bad">🎌 ${esc(h)}</span>`).join(" ")}
+    ${items.length ? items.map(x => itemRow(x)).join("") : `<div class="empty">Nothing on this day 🎉</div>`}</div>`;
+}
+function semCal(L, i) {
+  const ph = L.phase, cal = L.cal; if (!ph && !cal) return "";
+  let top = "";
+  if (ph) {
+    const bar = ph.querySelector(".stack");
+    if (bar) {
+      const head = ph.querySelector(".row"), kids = [...ph.children], leg = kids[2], nxt = kids[3], mk = kids[1] && kids[1].children[1];
+      const sem = head ? (head.querySelector(".tiny") || {}).textContent || "" : "", ttl = head ? (head.querySelector(".bigres") || {}).textContent || "" : "";
+      const left = mk ? parseFloat(mk.style.left) || 0 : 0;
+      top = `<div class="sx-top"><div class="sx-head"><div><div class="sx-eye">📆 ${esc(sem || "Semester")}</div><div class="sx-title">${esc(ttl)}</div></div><a class="btn sm" href="#semcal">Edit plan</a></div>
+        <div class="sx-bar"><div class="stack">${bar.innerHTML}</div><i class="sx-now" style="left:${left.toFixed(2)}%"></i></div>
+        ${leg ? `<div class="sx-leg">${leg.innerHTML}</div>` : ""}${nxt ? `<div class="sx-next">${nxt.innerHTML}</div>` : ""}</div>`;
+    } else top = `<div class="sx-top sx-setup">${ph.innerHTML}</div>`;
+  }
+  let body = "";
+  if (cal) {
+    const hl = cal.querySelector(".hlist");
+    if (hl) {
+      const h3 = hl.querySelector("h3"), n = hl.querySelectorAll(".hrow").length, d = document.createElement("details"), sm = document.createElement("summary");
+      sm.textContent = (h3 ? h3.textContent : "🎌 Holidays") + (n ? ` · ${n}` : ""); if (h3) h3.remove(); d.className = "sx-hol"; if (S.ui.holOpen) d.open = true;
+      d.appendChild(sm); while (hl.firstChild) d.appendChild(hl.firstChild); hl.replaceWith(d);
+    }
+    const cells = [...cal.querySelectorAll(".mcal .d")]; cells.forEach((c, n) => c.style.setProperty("--n", n));
+    body = `<div class="sx-cal">${cal.innerHTML}</div>`;
+  }
+  if (cal) body = calTabs() + (CV() === "month" ? body : `<div class="sx-cal">${CV() === "week" ? calWeek() : calDay()}</div>`);
+  return `<section class="card c8 semx ${L.now ? "sx2" : ""}" style="--i:${i}"><div class="mx-glow sx-glow"></div>${top}${top && body ? '<div class="sx-sep"></div>' : ""}${body}</section>`;
+}
+function msgCard(L, i) {
+  const a = L.ai; if (!a) return "";
+  const out = a.querySelector(".aiout"), acts = a.querySelector(".row.wrap"); if (out) [...out.children].forEach((k, n) => k.style.setProperty("--n", n));
+  return `<section class="card c4 msgx" style="--i:${i}"><div class="mx-glow"></div>
+    <div class="mx-h"><span class="mx-orb">✦</span><div><b>Today's message</b><small>${esc(fmtD(new Date()))} · AI Coach</small></div><a class="small" href="#coach">Open →</a></div>
+    <div class="aiout mx-out">${out ? out.innerHTML : ""}</div>${acts ? `<div class="mx-acts">${acts.innerHTML}</div>` : ""}</section>`;
+}
+
+VIEWS.home = () => {
+  const now = new Date(), today = agenda(now), tmr = agenda(new Date(now.getTime() + 864e5)), fs = focusStats(), L = legacy(), p = L.prep || (() => "");
+  const msg = msgCard(L, 1);   // "Today's message" sits beside the hero card (same 4-column slot Focus used to have)
+  let i = 0;
+  return `<div class="hm2">
+    ${heroCard(now, today, tmr, i++)}${msg || focusCard(fs, i++)}
+    ${p(L.alert, "c12", i++)}
+    ${kpiCards(now, i)}
+    ${(i += 4, "")}${window.UHNotes ? UHNotes.card(i++) : ""}${agendaCard(now, today, tmr, i++)}${upcomingCard(now, i++)}
+    ${focusTrendCard(fs, i++)}${taskProgressCard(now, i++)}${attendanceCard(i++)}
+    ${semCal(L, i++)}${msg ? focusCard(fs, i++) : ""}${p(L.now, "c4", i++)}</div>`;
+};
+BIND.home = () => {
+  try { prevBind(); } catch (e) { console.error(e); }
+  try { if (window.UHNotes) UHNotes.bind(); } catch (e) { console.error(e); }
+  $$(".sx-hol").forEach(d => d.ontoggle = () => { S.ui.holOpen = d.open; });
+  const redo = () => { render.force = true; render(); };
+  $$("[data-cview]").forEach(b => b.onclick = () => {
+    const v = b.dataset.cview; if (v === CV()) return; S.ui.calView = v; S.ui.cvFx = 1;
+    if (v === "month") { const a = S.ui.calSel && parseD(S.ui.calSel); if (a) S.ui.calMonth = ymd(a).slice(0, 7); }
+    redo();
+  });
+  $$("[data-cvn]").forEach(b => b.onclick = () => { const a = calAnchor(); a.setDate(a.getDate() + (CV() === "week" ? 7 : 1) * Number(b.dataset.cvn)); S.ui.calSel = ymd(a); S.ui.calMonth = ymd(a).slice(0, 7); redo(); });
+  $$("[data-cvt]").forEach(b => b.onclick = () => { S.ui.calSel = null; S.ui.calMonth = null; redo(); });
+  $$("[data-wday]").forEach(b => { const go = () => { S.ui.calSel = b.dataset.wday; S.ui.calView = "day"; S.ui.cvFx = 1; redo(); };
+    b.onclick = go; b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
+  $$("[data-dtab]").forEach(b => b.onclick = () => { S.ui.dayTab = b.dataset.dtab; render.force = true; render(); });
+  $$("[data-upf]").forEach(b => b.onclick = () => { S.ui.upF = b.dataset.upf; $$("[data-upf]").forEach(x => x.classList.toggle("on", x === b)); const c = b.closest(".upcard"); if (c) c.dataset.uf = S.ui.upF; });
+};
+
+// ───────────── motion: one entrance per page change, count-up numbers, live clocks ─────────────
+function countUp(root) {
+  if (REDUCED) return;
+  $$("[data-count]", root).forEach(el => { const to = Number(el.dataset.count) || 0; if (!to) return; const t0 = performance.now(), D = 900;
+    const step = t => { const k = clamp((t - t0) / D, 0, 1), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(to * e); if (k < 1) requestAnimationFrame(step); }; el.textContent = 0; requestAnimationFrame(step); });
+}
+let lastRoute = null, animT = 0;
+const _render = render;
+render = function () {
+  const r = route(), enter = r !== lastRoute; lastRoute = r;
+  _render.apply(this, arguments);
+  const v = $("#view"); if (!v) return;
+  if (enter) { v.classList.remove("settled"); v.classList.add("anim"); clearTimeout(animT); animT = setTimeout(() => v.classList.remove("anim", "settled"), 2000); countUp(v); }
+  else if (v.classList.contains("anim")) v.classList.add("settled");   // re-render during the entrance: snap, don't replay
+};
+render.force = _render.force;
+setInterval(() => {
+  const now = Date.now();
+  $$("[data-t]").forEach(el => { const t = cdText(Number(el.dataset.t) - now); if (el.textContent !== t) el.textContent = t; });
+  $$("[data-due]").forEach(el => { const ms = Number(el.dataset.due) - now, t = ms > 0 ? "in " + cdText(ms) : "Now"; if (el.textContent !== t) el.textContent = t; });
+  $$(".dayline").forEach(d => { const lo = Number(d.dataset.lo), span = Number(d.dataset.span), n = new Date(), h = n.getHours() + n.getMinutes() / 60, m = $(".dl-now", d); if (m) m.style.left = clamp((h - lo) / span * 100, 0, 100) + "%"; });
+}, 20000);
+
+document.querySelector('meta[name="theme-color"]').setAttribute("content", "#060913");
+render.force = true; render();
+})();
+
+/* ═════════════════ v10.1 — Tasks & Materials redesign (loads last) ═════════════════
+ * Re-builds the Tasks and Materials pages. Keeps every hook the older files bind to
+ * (data-edit / data-done / data-focus / data-files / data-qm / #mq / #ms / #msub / #dzpage / #fab …) so
+ * uploads, attachments, viewer, edit forms and sync keep working untouched. */
+(() => {
+"use strict";
+const prevMatBind = BIND.materials;
+
+// ───────────── shared ─────────────
+const TK_COL = { exam: "#fb7185", viva: "#fb7185", assignment: "#fbbf24", report: "#fbbf24", tutorial: "#5aa2ff", quiz: "#5aa2ff",
+  presentation: "#a78bfa", practical: "#22d3ee", lab: "#22d3ee", event: "#2fd39a", "work shops": "#2fd39a" };
+const tkCol = t => TK_COL[norm(t)] || "#8b97b8";
+const PRI = { High: 0, Medium: 1, Low: 2 };
+const sameCode = (a, b) => String(a || "").trim().toUpperCase() === String(b || "").trim().toUpperCase();
+const subjCodeOf = v => { v = String(v || "").trim(); if (!v) return ""; if (subjMap()[v.toUpperCase()]) return v;
+  const f = rows("Subject").find(s => norm(s.SubjectName) === norm(v)); return f ? String(f.SubjectCode).trim() : v; };
+const dt = x => x.k ? x.k.date.getTime() : 9e15;
+const isOverX = (x, now) => !isDone(x.r.Status) && x.k && (x.k.hasTime ? x.k.date < now : dayDiff(now, x.k.date) < 0);
+const redo = () => { render.force = true; render(); };
+
+// ═════════════════ TASKS ═════════════════
+const SORTS = {
+  date: (a, b) => dt(a) - dt(b),
+  priority: (a, b) => ((PRI[a.r.Priority] ?? 3) - (PRI[b.r.Priority] ?? 3)) || dt(a) - dt(b),
+  subject: (a, b) => subjName(a.r.Subject).localeCompare(subjName(b.r.Subject)) || dt(a) - dt(b),
+  name: (a, b) => String(a.r.Name || "").localeCompare(String(b.r.Name || ""))
+};
+const SORT_LBL = { date: "Due date", priority: "Priority", subject: "Subject", name: "Name (A–Z)" };
+const TK_FILTERS = ["pending", "week", "overdue", "done", "all"];
+
+function tkScope() {
+  const u = S.ui; let list = rows("Main Table").filter(r => r.ID).map(r => ({ r, k: mainKey(r) }));
+  if (u.taskType) list = list.filter(x => norm(x.r.Type) === norm(u.taskType));
+  if (u.taskSem) list = list.filter(x => u.taskSem === "__none" ? !String(x.r.Semester || "").trim() : String(x.r.Semester || "").trim() === u.taskSem);
+  if (u.taskQ) { const q = u.taskQ.toLowerCase(); list = list.filter(x => [x.r.Name, x.r.Subject, subjName(x.r.Subject), x.r.Note, x.r.Location].join(" ").toLowerCase().includes(q)); }
+  return list;
+}
+function tkPass(x, f, now) {
+  const done = isDone(x.r.Status);
+  if (f === "pending") return !done;
+  if (f === "week") { if (done || !x.k) return false; const n = dayDiff(now, x.k.date); return n >= 0 && n <= 7; }
+  if (f === "overdue") return !!isOverX(x, now);
+  if (f === "done") return done;
+  return true;
+}
+function tkGroups(list, sort, now) {
+  const G = [], add = (key, label, items, tone) => { if (items.length) G.push({ key, label, items, tone }); };
+  const cmp = SORTS[sort] || SORTS.date;
+  const pend = list.filter(x => !isDone(x.r.Status)).sort(cmp);
+  const done = list.filter(x => isDone(x.r.Status)).sort((a, b) => sort === "date" ? dt(b) - dt(a) : cmp(a, b));
+  if (sort !== "date") { add("flat", "Sorted by " + SORT_LBL[sort].toLowerCase(), pend.concat(done)); return G; }
+  const n = x => x.k ? dayDiff(now, x.k.date) : null;
+  const over = pend.filter(x => isOverX(x, now)), rest = pend.filter(x => !isOverX(x, now));
+  add("over", "Overdue", over, "red");
+  add("today", "Today", rest.filter(x => n(x) === 0), "acc");
+  add("tmr", "Tomorrow", rest.filter(x => n(x) === 1));
+  add("week", "This week", rest.filter(x => n(x) >= 2 && n(x) <= 7));
+  add("later", "Later", rest.filter(x => n(x) > 7));
+  add("nodate", "No date", rest.filter(x => x.k === null));
+  const byM = {};
+  done.forEach(x => { const k = x.k ? ymd(x.k.date).slice(0, 7) : "none"; (byM[k] = byM[k] || []).push(x); });
+  Object.keys(byM).sort().reverse().forEach(k => add("d" + k, k === "none" ? "Finished · no date" : `Finished · ${MONTHS[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`, byM[k], "ok"));
+  return G;
+}
+function tkCard(x, now, mc) {
+  const { r, k } = x, id = esc(r.ID), done = isDone(r.Status), n = k ? dayDiff(now, k.date) : null, over = !!isOverX(x, now), col = tkCol(r.Type);
+  const files = window.UniFiles ? UniFiles.filesFor(r.ID).length : 0, code = subjCodeOf(r.Subject), mats = code ? (mc[code.toUpperCase()] || 0) : 0;
+  let due = "";
+  if (!done && k) {
+    const cls = over ? "red" : n <= 2 ? "org" : n <= 7 ? "grn" : "gry";
+    const lbl = over ? (n < 0 ? `${-n}d overdue` : "Overdue") : n === 0 ? (k.hasTime ? "Today " + fmtT(k.time) : "Due today") : n === 1 ? "Tomorrow" : `in ${n} days`;
+    due = `<span class="tk-due ${cls}">${esc(lbl)}</span>`;
+  }
+  const meta = [r.Subject && subjName(r.Subject), k && k.hasTime && fmtT(k.time), r.Location && "📍 " + r.Location].filter(Boolean).map(esc).join(" · ");
+  const st = norm(r.Status), showSt = st && st !== "pending";
+  const dateBlock = k ? `<b>${k.date.getDate()}</b><span>${MONTHS[k.date.getMonth()]}</span><em>${DAYS[k.date.getDay()].slice(0, 3)}</em>` : `<b>–</b><span>No date</span>`;
+  return `<article class="tk ${done ? "done" : ""} ${over ? "over" : ""}" data-edit="${id}" tabindex="0" style="--k:${col}">
+    <div class="tk-d">${dateBlock}</div>
+    <div class="tk-b"><div class="tk-h"><span class="tk-t">${typeEmoji(r.Type)} ${esc(r.Name || r.Type)}</span>${r.Priority === "High" ? '<span class="pill bad">High</span>' : r.Priority ? `<span class="pill warn">${esc(r.Priority)}</span>` : ""}</div>
+      ${meta ? `<div class="tk-m">${meta}</div>` : ""}
+      <div class="tk-p"><span class="tk-type">${esc(r.Type || "Task")}</span>${r["Exam Type"] ? `<span class="pill">${esc(r["Exam Type"])}</span>` : ""}${showSt ? statusPill(r.Status) : ""}${due}</div>
+      <div class="tk-a">${done ? `<button class="btn sm" data-reopen="${id}" title="Mark as pending">↺ Reopen</button>`
+        : `<button class="btn sm ok" data-done="${id}" title="Mark done">✓ Done</button><button class="btn sm" data-focus="${id}" title="Start a focus session">▶ Focus</button>`}
+        ${files ? `<button class="btn sm" data-files="${id}" title="Attached files">📎 ${files}</button>` : ""}${mats ? `<button class="btn sm" data-qm="${esc(code)}" title="Study materials">📚 ${mats}</button>` : ""}</div></div>
+    ${thumbOf(r)}</article>`;
+}
+VIEWS.tasks = () => {
+  const u = S.ui, now = new Date(), f = TK_FILTERS.includes(u.taskFilter) ? u.taskFilter : "pending", sort = SORTS[u.taskSort] ? u.taskSort : "date";
+  const scope = tkScope(), cnt = {}; TK_FILTERS.forEach(k => cnt[k] = scope.filter(x => tkPass(x, k, now)).length);
+  const mc = {}; rows("Study_Materials").forEach(r => { if (r.Material_ID && r.Subject_Code) { const c = String(r.Subject_Code).trim().toUpperCase(); mc[c] = (mc[c] || 0) + 1; } });
+  const list = scope.filter(x => tkPass(x, f, now)), G = tkGroups(list, sort, now), LIM = 10, open = u.tkOpen || (u.tkOpen = {});
+  const taskSems = [...new Set([...semesters(), ...rows("Main Table").map(r => String(r.Semester || "").trim()).filter(Boolean)])].sort();
+  const tile = (k, l, c) => `<button type="button" class="tkk ${k === "overdue" ? "red" : k === "done" ? "ok" : ""} ${f === k ? "on" : ""}" data-tf="${k}"><span>${l}</span><b>${cnt[k]}</b></button>`;
+  const pct = cnt.all ? Math.round(cnt.done / cnt.all * 100) : 0, any = rows("Main Table").some(r => r.ID);
+  return `<div class="tkhead">${tile("pending", "Pending")}${tile("week", "Next 7 days")}${tile("overdue", "Overdue")}${tile("done", "Finished")}${tile("all", "All")}</div>
+  ${cnt.all ? `<div class="tkprog"><div class="bar"><i style="width:${pct}%"></i></div><span>${cnt.done} of ${cnt.all} completed · ${pct}%</span></div>` : ""}
+  <div class="tkbar"><div class="srch"><input type="search" id="tq" placeholder="Search tasks, subjects…" value="${esc(u.taskQ)}"></div>
+    <select id="tsem"><option value="">All semesters</option>${taskSems.map(s => `<option value="${esc(s)}" ${u.taskSem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}<option value="__none" ${u.taskSem === "__none" ? "selected" : ""}>No semester</option></select>
+    <select id="tt"><option value="">All types</option>${TYPES.map(t => `<option ${u.taskType === t ? "selected" : ""}>${t}</option>`).join("")}</select>
+    <select id="tsort" title="Sort by">${Object.entries(SORT_LBL).map(([k, l]) => `<option value="${k}" ${sort === k ? "selected" : ""}>Sort: ${l}</option>`).join("")}</select>
+    <button type="button" class="btn pri" id="tknew">＋ New</button></div>
+  ${G.length ? G.map(g => { const all = open[f + g.key];
+    return `<section class="tkg"><div class="tkg-h ${g.tone || ""}">${esc(g.label)}<i>${g.items.length}</i></div>
+      <div class="tkgrid">${(all ? g.items : g.items.slice(0, LIM)).map(x => tkCard(x, now, mc)).join("")}</div>
+      ${g.items.length > LIM ? `<button type="button" class="btn sm tkmore" data-tkmore="${esc(f + g.key)}">${all ? "Show less" : "Show all " + g.items.length}</button>` : ""}</section>`; }).join("")
+    : `<div class="empty2 tkempty"><div class="eic">${any ? "🔍" : "🗂"}</div><b>${any ? "No tasks match these filters" : "No tasks yet"}</b>
+        <span>${any ? "Try another filter or clear the search." : "Add your first task, exam or assignment."}</span>
+        ${any ? `<button type="button" class="btn sm" id="tkclear">Clear filters</button>` : `<button type="button" class="btn pri sm" id="tknew2">＋ Add task</button>`}</div>`}
+  <button class="fab" id="fab" title="Add">＋</button>`;
+};
+BIND.tasks = () => {
+  bindItemActions();
+  $$("[data-tf]").forEach(b => b.onclick = () => { S.ui.taskFilter = b.dataset.tf; redo(); });
+  $("#tt").onchange = e => { S.ui.taskType = e.target.value; redo(); };
+  $("#tsem").onchange = e => { S.ui.taskSem = e.target.value; redo(); };
+  $("#tsort").onchange = e => { S.ui.taskSort = e.target.value; redo(); };
+  $("#tq").oninput = e => { S.ui.taskQ = e.target.value; clearTimeout(BIND._q); BIND._q = setTimeout(() => { redo(); const i = $("#tq"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); };
+  $$("[data-tkmore]").forEach(b => b.onclick = () => { const o = S.ui.tkOpen || (S.ui.tkOpen = {}); o[b.dataset.tkmore] = !o[b.dataset.tkmore]; redo(); });
+  $$("[data-reopen]").forEach(b => b.onclick = e => { e.stopPropagation(); upsert("Main Table", { ID: b.dataset.reopen, Status: "Pending" }); toast("Moved back to pending"); });
+  $$(".tk").forEach(c => c.onkeydown = e => { if (e.key === "Enter" && e.target === c) c.click(); });
+  const nw = () => openTaskForm();
+  ["#fab", "#tknew", "#tknew2"].forEach(s => { const el = $(s); if (el) el.onclick = nw; });
+  const cl = $("#tkclear"); if (cl) cl.onclick = () => { Object.assign(S.ui, { taskQ: "", taskType: "", taskSem: "", taskFilter: "pending" }); redo(); };
+};
+
+// ═════════════════ MATERIALS ═════════════════
+const MEXT = {}; const reg = (c, l, list) => list.split(" ").forEach(e => MEXT[e] = [l, c]);
+reg("#fb7185", "PDF", "pdf"); reg("#5aa2ff", "DOC", "doc docx odt rtf"); reg("#2fd39a", "XLS", "xls xlsx ods"); reg("#2fd39a", "CSV", "csv");
+reg("#ff7a59", "PPT", "ppt pptx odp"); reg("#a78bfa", "IMG", "jpg jpeg png gif webp heic svg"); reg("#8b97b8", "ZIP", "zip rar 7z");
+reg("#a8b3d0", "TXT", "txt md"); reg("#f472b6", "VID", "mp4 mkv mov avi webm"); reg("#f472b6", "AUD", "mp3 m4a wav");
+reg("#22d3ee", "</>", "py java js c cpp html css sql ipynb json"); reg("#22d3ee", "PKT", "pkt");
+function matMeta(r) {
+  const m = String(r.Document_Title || "").match(/\.([a-z0-9]{1,5})$/i) || String(r.File || "").match(/\.([a-z0-9]{1,5})(?:[?#]|$)/i), ext = m ? m[1].toLowerCase() : "";
+  if (ext && MEXT[ext]) return MEXT[ext];
+  if (ext) return [ext.toUpperCase(), "#8b97b8"];
+  return r.File ? ["FILE", "#8b97b8"] : [CAT_EMOJI[r.Category || "Other"] || "📄", "#6e7a9b"];
+}
+const MSORT = { new: "Newest first", old: "Oldest first", name: "Name (A–Z)" };
+const mCmp = { new: (a, b) => String(b.Upload_Date).localeCompare(String(a.Upload_Date)), old: (a, b) => String(a.Upload_Date).localeCompare(String(b.Upload_Date)),
+  name: (a, b) => String(a.Document_Title || "").localeCompare(String(b.Document_Title || "")) };
+function mCard(r, mode) {
+  const c = r.Category || "Other", [lab, col] = matMeta(r), id = driveId(r.File), mid = esc(r.Material_ID);
+  const tid = window.UniFiles ? UniFiles.taskIdOf(r) : "", t = tid ? rows("Main Table").find(x => String(x.ID) === tid) : null;
+  const d = r.Upload_Date ? parseD(r.Upload_Date) : null, sub = [r.Lecturer_Name, d && fmtD(d)].filter(Boolean).map(esc).join(" · ");
+  return `<article class="mc" data-mat="${mid}" tabindex="0" style="--k:${col}">
+    <div class="mc-badge" ${r.File ? "" : 'title="No file attached"'}>${esc(lab)}</div>
+    <div class="mc-b"><div class="mc-t">${esc(r.Document_Title || "Untitled")}</div>
+      <div class="mc-m"><span class="pill acc">${CAT_EMOJI[c] || "📄"} ${esc(c)}</span>${mode !== "subject" && r.Subject_Code ? `<span class="pill">${esc(r.Subject_Code)}</span>` : ""}${t ? `<span class="pill from-task">📎 ${esc(t.Name || t.Type)}</span>` : ""}</div>
+      ${sub ? `<div class="mc-s">${sub}</div>` : ""}</div>
+    <div class="mc-a">${r.File ? `<button type="button" class="btn sm pri" data-view="${mid}">Open</button>` : `<span class="tiny mc-nof">No file attached</span>`}
+      ${id ? `<a class="btn sm" href="https://drive.google.com/uc?export=download&id=${esc(id)}" target="_blank" rel="noopener" title="Download" aria-label="Download">⬇</a>` : ""}
+      <button type="button" class="btn sm" data-matedit="${mid}" title="Edit" aria-label="Edit">✎</button></div></article>`;
+}
+VIEWS.materials = () => {
+  const u = S.ui, q = (u.matQ || "").toLowerCase(), mode = u.matView || "subject", layout = u.matLayout === "list" ? "list" : "grid", sort = mCmp[u.matSort] ? u.matSort : "new", now = new Date();
+  const all = rows("Study_Materials").filter(r => r.Material_ID);
+  const list = all.filter(r => (!u.matSem || r.Semester === u.matSem) && (!u.matCat || (r.Category || "Other") === u.matCat) && (!u.matSub || r.Subject_Code === u.matSub)
+    && (!q || [r.Document_Title, r.Subject_Code, r["Subject Name"], r.Category, r.Lecturer_Name].join(" ").toLowerCase().includes(q))).sort(mCmp[sort]);
+  const cnt = {}; all.forEach(r => { const c = r.Category || "Other"; cnt[c] = (cnt[c] || 0) + 1; });
+  const subjects = new Set(all.map(r => r.Subject_Code).filter(Boolean)).size;
+  const week = all.filter(r => { const d = parseD(r.Upload_Date); if (!d) return false; const n = dayDiff(d, now); return n >= 0 && n <= 7; }).length;
+  const used = new Set(all.map(r => driveId(r.File) || r.File)), oldImgs = rows("Main Table").filter(r => r.ID && r.Image && !used.has(driveId(r.Image) || r.Image)).length;
+  const groups = {};
+  list.forEach(r => { const c = r.Category || "Other"; const g = mode === "category" ? `${CAT_EMOJI[c] || "📄"} ${c}` : mode === "list" ? "All files" : (r.Subject_Code ? `${r.Subject_Code} — ${subjName(r.Subject_Code)}` : "General"); (groups[g] = groups[g] || []).push(r); });
+  const entries = Object.entries(groups).sort(), closed = u.matClosed || (u.matClosed = {}), opened = u.matOpen || (u.matOpen = {}), LIM = layout === "list" ? 12 : 9;
+  const chip = (v, l, n) => `<button type="button" class="chip ${(u.matCat || "") === v ? "on" : ""}" data-mc="${esc(v)}">${l}${n != null ? ` <i>${n}</i>` : ""}</button>`;
+  const vb = (v, l) => `<button type="button" class="chip ${mode === v ? "on" : ""}" data-mv="${v}">${l}</button>`;
+  const st = (l, v, i) => `<div class="mst"><b>${v}</b><span>${l}</span></div>`;
+  return `${oldImgs ? `<div class="notice row wrap"><span class="sp">${oldImgs} older task image${oldImgs === 1 ? " is" : "s are"} not listed here yet.</span><button class="btn sm pri" id="impimg">Add to Materials</button></div>` : ""}
+  <div class="mstats">${st("Files", all.length)}${st("Subjects", subjects)}${st("Categories", Object.keys(cnt).length)}${st("Added this week", week)}</div>
+  <div class="dz page mdz" id="dzpage"><span class="mdz-i">📥</span><span><b>Upload files</b> <span class="tiny">drag &amp; drop several at once or tap · any format · up to 12 MB each</span></span></div>
+  <div class="mbar"><div class="srch"><input type="search" id="mq" placeholder="Search materials…" value="${esc(u.matQ || "")}"></div>
+    <select id="msub"><option value="">All subjects</option>${subjOptions().map(([c, l]) => `<option value="${esc(c)}" ${u.matSub === c ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+    <select id="ms"><option value="">All semesters</option>${semesters().map(s => `<option ${u.matSem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+    <select id="msort" title="Sort by">${Object.entries(MSORT).map(([k, l]) => `<option value="${k}" ${sort === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <div class="seg2 mlay" role="group" aria-label="Layout"><button type="button" data-mlayout="grid" class="${layout === "grid" ? "on" : ""}" title="Cards" aria-label="Cards">▦</button><button type="button" data-mlayout="list" class="${layout === "list" ? "on" : ""}" title="Compact list" aria-label="List">☰</button></div></div>
+  <div class="chips mchips">${chip("", "All", all.length)}${matCats().map(c => chip(c, `${CAT_EMOJI[c] || "📄"} ${esc(c)}`, cnt[c] || 0)).join("")}</div>
+  <div class="chips mchips"><span class="tiny" style="align-self:center">Group by</span>${vb("subject", "Subject")}${vb("category", "Category")}${vb("list", "Flat list")}<span class="sp"></span><span class="tiny" style="align-self:center">${list.length} file${list.length === 1 ? "" : "s"}</span></div>
+  ${entries.length ? entries.map(([g, l]) => { const shut = !!closed[g], more = !!opened["m" + g], single = mode === "list" && entries.length === 1;
+    return `<section class="msec">${single ? "" : `<button type="button" class="msec-h ${shut ? "shut" : ""}" data-mcol="${esc(g)}" aria-expanded="${!shut}"><span class="chev">▾</span><span class="msec-n">${esc(g)}</span><i>${l.length}</i></button>`}
+      <div class="${layout === "list" ? "mlist" : "mgrid"}" ${shut ? "hidden" : ""}>${(more ? l : l.slice(0, LIM)).map(r => mCard(r, mode)).join("")}${l.length > LIM ? `<button type="button" class="btn sm tkmore" data-mmore="${esc(g)}">${more ? "Show less" : "Show all " + l.length}</button>` : ""}</div></section>`; }).join("")
+    : `<div class="empty2 tkempty"><div class="eic">📚</div><b>${all.length ? "No files match these filters" : "No study materials yet"}</b><span>${all.length ? "Try a different subject, category or search." : "Drop a file above to add your first one."}</span></div>`}
+  <button class="fab" id="fab" title="Add material">＋</button>
+  <button type="button" id="matup" hidden aria-hidden="true" tabindex="-1"></button><button type="button" id="matlink" hidden aria-hidden="true" tabindex="-1"></button>`;
+};
+BIND.materials = () => {
+  prevMatBind();
+  $("#msort").onchange = e => { S.ui.matSort = e.target.value; redo(); };
+  $$("[data-mlayout]").forEach(b => b.onclick = () => { S.ui.matLayout = b.dataset.mlayout; redo(); });
+  $$("[data-mcol]").forEach(b => b.onclick = () => { const g = b.dataset.mcol, c = S.ui.matClosed || (S.ui.matClosed = {}); c[g] = !c[g];
+    b.classList.toggle("shut", c[g]); b.setAttribute("aria-expanded", String(!c[g])); const body = b.nextElementSibling; if (body) body.hidden = c[g]; });
+  $$("[data-mmore]").forEach(b => b.onclick = () => { const o = S.ui.matOpen || (S.ui.matOpen = {}); o["m" + b.dataset.mmore] = !o["m" + b.dataset.mmore]; redo(); });
+  $$(".mc").forEach(c => c.onkeydown = e => { if (e.key === "Enter" && e.target === c) c.click(); });
+};
+
+// one-time clean-up: hide the old "UI bind materials" error entries from the Sync log (the cause is fixed above)
+try { const l = load(K.log, []), c = l.filter(x => !/UI bind materials: Cannot set properties of null/.test(String(x))); if (c.length !== l.length) save(K.log, c); } catch (e) { }
+
+render.force = true; render();
+})();
+;
+
+/* ═════════════════ mail.js ═════════════════ */
+/* UniHelp v10.5 — Mails (loads after dashboard.js; touches no existing logic).
+ * • New "Mails" page: list + full reader with attachments (view / download), search, filters, star, unread.
+ * • Home: no card — just a small animated mail icon in the top bar when there is unread mail.
+ * • Uses the same Apps Script URL + key as Sync (Settings). Mail comes from Part 2 of the script. */
+(() => {
+"use strict";
+const KM = "uh_mail", KP = "uh_mail_pend";
+const cached = load(KM, {}), pend = load(KP, {});
+const M = { list: cached.mails || [], at: cached.at || null, personal: cached.personal || "", loading: false, err: "", warn: "", weak: false,
+  open: null, msgs: {}, q: "", f: "all", images: false, blobs: {}, newUntil: 0, shown: 10, sort: load("uh_mail_sort", "new"), sel: new Set(), selMode: false, fresh: new Set() };
+const PAGE = 10;
+const persist = () => save(KM, { mails: M.list.slice(0, 200), at: M.at, personal: M.personal });
+const unread = () => M.list.filter(m => !m.read).length;
+const byId = id => M.list.find(m => m.id === id);
+const connected = () => !!(S.settings.apiUrl && S.settings.apiKey);
+
+// ───────── route + icons ─────────
+ROUTES.mail = ['<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.500 7 8.500 6 8.500-6"/></svg>', "Mails"];
+const _bn = buildNav;
+buildNav = () => {
+  _bn();
+  const side = $("#sidenav"); if (!side) return;
+  const html = `<a href="#mail" data-r="mail"><span class="ic">${ROUTES.mail[0]}</span>${ROUTES.mail[1]}<span class="nbadge" id="mnb" hidden></span></a>`;
+  const n = side.querySelector('a[data-r="notes"]'); if (n) n.insertAdjacentHTML("afterend", html); else side.insertAdjacentHTML("beforeend", html);
+};
+const _more = VIEWS.more;
+if (_more) VIEWS.more = () => {
+  const h = _more(), card = `<a class="card" href="#mail" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:6px;align-items:flex-start"><span style="font-size:28px">${ROUTES.mail[0]}</span><b>Mails</b></a>`;
+  return h.includes('<a class="card" href="#settings"') ? h.replace('<a class="card" href="#settings"', () => card + '<a class="card" href="#settings"') : h + card;
+};
+
+// ───────── API ─────────
+async function api(params) {
+  const st = S.settings; if (!st.apiUrl || !st.apiKey) throw new Error("Connect your Google Sheet in Settings first");
+  const u = new URL(st.apiUrl); Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v)); u.searchParams.set("key", st.apiKey);
+  let r, txt; try { r = await fetch(u.toString(), { redirect: "follow" }); txt = await r.text(); } catch (e) { throw new Error(navigator.onLine ? "Mail server did not answer (check the Apps Script deployment)" : "You're offline"); }
+  let j; try { j = JSON.parse(txt); } catch (e) { throw new Error("Mail server sent an unreadable reply" + (r && r.status ? " (HTTP " + r.status + ")" : "") + " — " + String(txt).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140)); }
+  if (!j.ok) throw new Error(j.error || "Server error"); return j;
+}
+
+// ───────── helpers ─────────
+const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const initial = m => (String(m.name || m.from || "?").replace(/[^\p{L}\p{N}]/gu, "")[0] || "?").toUpperCase();
+function when(iso) {
+  const d = new Date(iso); if (isNaN(d)) return ""; const n = new Date();
+  if (sameDay(d, n)) return fmtT(hm(d)); const diff = dayDiff(d, n), md = fmtD(d).replace(/^\w+, /, "");
+  return diff > 0 && diff < 7 ? DAYS[d.getDay()].slice(0, 3) : d.getFullYear() === n.getFullYear() ? md : md + " " + d.getFullYear();
+}
+const whenFull = iso => { const d = new Date(iso); return isNaN(d) ? "" : `${fmtD(d)} ${d.getFullYear()} · ${fmtT(hm(d))}`; };
+const sz = n => n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB";
+function fico(name, mime) {
+  const t = (mime || "") + " " + String(name).toLowerCase();
+  return /pdf/.test(t) ? "📕" : /image\//.test(t) ? "🖼" : /word|\.docx?\b/.test(t) ? "📝" : /sheet|excel|\.xlsx?\b|\.csv/.test(t) ? "📊" : /presentation|powerpoint|\.pptx?\b/.test(t) ? "📽" : /zip|rar|7z|compressed/.test(t) ? "🗜" : /audio\//.test(t) ? "🎧" : /video\//.test(t) ? "🎞" : /text\//.test(t) ? "📄" : "📎";
+}
+const EXT_MIME = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", txt: "text/plain", csv: "text/csv", json: "application/json" };
+function fixMime(m) { if (m && Array.isArray(m.atts)) m.atts.forEach(a => { if (!a.mime || /octet-stream|^application\/x-/.test(a.mime)) { const e = String(a.name).split(".").pop().toLowerCase(); if (EXT_MIME[e]) a.mime = EXT_MIME[e]; } }); return m; }
+const canView = a => /^image\/(png|jpe?g|gif|webp|bmp|svg\+xml)/.test(a.mime) || a.mime === "application/pdf" || /^text\/|json|csv|xml/.test(a.mime);
+const linkify = t => esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)"'])/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+
+const ts = m => { const t = Date.parse(m.date); return isNaN(t) ? 0 : t; };
+function visible() {
+  const q = M.q.trim().toLowerCase(), today = new Date();
+  const l = M.list.filter(m => {
+    if (M.f === "unread" && m.read) return false; if (M.f === "star" && !m.star) return false; if (M.f === "att" && !m.att) return false; if (M.f === "uni" && m.origin !== "University") return false;
+    if (M.f === "today" && !sameDay(new Date(m.date), today)) return false;
+    return !q || `${m.name} ${m.from} ${m.subject} ${m.snippet}`.toLowerCase().includes(q);
+  });
+  const by = { new: (a, b) => ts(b) - ts(a), old: (a, b) => ts(a) - ts(b), unread: (a, b) => (a.read - b.read) || (ts(b) - ts(a)), from: (a, b) => String(a.name || a.from).localeCompare(String(b.name || b.from)) || (ts(b) - ts(a)) }[M.sort] || ((a, b) => ts(b) - ts(a));
+  return l.sort(by);
+}
+function groupOf(iso) {
+  const d = new Date(iso), n = new Date(); if (isNaN(d)) return "Older";
+  const diff = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  if (diff <= 0) return "Today"; if (diff === 1) return "Yesterday"; if (diff < 7) return "This week";
+  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() ? "Earlier this month" : d.toLocaleString(undefined, { month: "long", year: "numeric" });
+}
+function hl(text) {
+  const s = esc(text), q = M.q.trim(); if (!q) return s;
+  const words = q.split(/\s+/).filter(w => w.length > 1).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")); if (!words.length) return s;
+  const re = new RegExp("(" + words.join("|") + ")", "gi");
+  return s.split(/(&[a-z#0-9]+;)/i).map((p, i) => i % 2 ? p : p.replace(re, "<mark>$1</mark>")).join("");
+}
+
+// ───────── state changes (read / star) ─────────
+function applyPend(list) {
+  for (let i = list.length - 1; i >= 0; i--) if (pend[list[i].id] && pend[list[i].id].del) list.splice(i, 1);
+  list.forEach(m => { const p = pend[m.id]; if (p) { if ("read" in p) m.read = p.read; if ("star" in p) m.star = p.star; } }); }
+async function flush() {
+  const ids = Object.keys(pend); if (!ids.length) return;
+  const groups = {};                                   // one request per kind of change (many ids per request)
+  ids.forEach(id => { const p = pend[id], k = p.del ? "del" : JSON.stringify({ r: "read" in p ? +!!p.read : undefined, s: "star" in p ? +!!p.star : undefined }); (groups[k] = groups[k] || []).push(id); });
+  for (const k of Object.keys(groups)) {
+    const list = groups[k];
+    for (let i = 0; i < list.length; i += 40) {
+      const part = list.slice(i, i + 40), q = k === "del" ? { action: "maildelete", id: part.join(",") } : { action: "mailmark", id: part.join(",") };
+      if (k !== "del") { const o = JSON.parse(k); if (o.r !== undefined) q.read = o.r; if (o.s !== undefined) q.star = o.s; }
+      try { await api(q); part.forEach(id => delete pend[id]); save(KP, pend); }
+      catch (e) { if (/not found/i.test(e.message)) { part.forEach(id => delete pend[id]); save(KP, pend); } else return; }
+    }
+  }
+}
+function mark(id, patch) {
+  const m = byId(id); if (!m) return; Object.assign(m, patch); pend[id] = Object.assign(pend[id] || {}, patch); save(KP, pend); persist();
+  mailChrome(); paintList(); if (M.open === id) paintReaderHead(); flush();
+}
+async function markAllRead() {
+  if (!unread()) return; M.list.forEach(m => { m.read = true; }); persist(); mailChrome(); paintList();
+  try { await api({ action: "mailmark", id: "all", read: 1 }); toast("All marked as read ✓"); } catch (e) { toast("Saved here — will sync later (" + e.message + ")"); }
+}
+
+// Delete = remove from UniHelp only (the real Gmail inbox is never touched)
+function deleteMails(ids) {
+  ids = ids.filter(id => byId(id)); if (!ids.length) return;
+  if (!confirm(ids.length === 1 ? "Delete this mail from UniHelp?\n\nIt is only removed from this system — your real Gmail inbox is not touched." : `Delete ${ids.length} mails from UniHelp?\n\nThey are only removed from this system — your real Gmail inbox is not touched.`)) return;
+  const set = new Set(ids); M.list = M.list.filter(x => !set.has(x.id)); ids.forEach(id => { delete M.msgs[id]; pend[id] = { del: 1 }; M.sel.delete(id); });
+  save(KP, pend); persist(); if (set.has(M.open)) closeMail();
+  mailChrome(); paintList(); paintStatus(); paintBulk(); toast(ids.length === 1 ? "Mail deleted from UniHelp 🗑" : ids.length + " mails deleted from UniHelp 🗑");
+  flush();
+}
+const deleteMail = id => deleteMails([id]);
+function bulk(kind) {
+  const ids = [...M.sel]; if (!ids.length) return;
+  if (kind === "del") { deleteMails(ids); return; }
+  const patch = kind === "read" ? { read: true } : kind === "unread" ? { read: false } : { star: true };
+  ids.forEach(id => { const m = byId(id); if (m) { Object.assign(m, patch); pend[id] = Object.assign(pend[id] || {}, patch); } });
+  save(KP, pend); persist(); mailChrome(); paintList(); paintBulk(); toast(`${ids.length} mail${ids.length === 1 ? "" : "s"} updated ✓`); flush();
+}
+function setSel(on) { M.selMode = on; if (!on) M.sel.clear(); const w = $(".mailx"); if (w) w.classList.toggle("selecting", on); paintList(); paintBulk(); const b = $("#msel"); if (b) b.classList.toggle("on", on); }
+function paintBulk() {
+  const el = $("#mbulk"); if (!el) return; const n = M.sel.size; el.hidden = !M.selMode;
+  if (M.selMode) el.innerHTML = `<b>${n ? n + " selected" : "Select mails"}</b><span class="sp"></span><button class="btn sm" data-bk="all">All</button><button class="btn sm" data-bk="read" ${n ? "" : "disabled"}>Read</button><button class="btn sm" data-bk="unread" ${n ? "" : "disabled"}>Unread</button><button class="btn sm" data-bk="star" ${n ? "" : "disabled"}>★</button><button class="btn sm bad" data-bk="del" ${n ? "" : "disabled"}>🗑</button><button class="btn sm" data-bk="x">✕</button>`;
+}
+function step(dir) {                                  // previous / next mail in the current list order
+  const l = visible(), i = l.findIndex(m => m.id === M.open), t = l[i + dir]; if (t) openMail(t.id);
+}
+
+// ───────── loading ─────────
+async function refresh(scan, loud) {
+  if (M.loading || !connected()) { if (loud && !connected()) toast("Set your Apps Script URL & key in Settings"); return; }
+  M.loading = true; M.err = ""; paintStatus();
+  try {
+    await flush();
+    const j = await api({ action: scan ? "mailrefresh" : "maillist", limit: 200 });
+    const old = new Set(M.list.map(m => m.id)), first = !M.at; applyPend(j.mails);
+    const fresh = j.mails.filter(m => !old.has(m.id) && !m.read); if (!first) fresh.forEach(m => M.fresh.add(m.id));
+    M.list = j.mails; M.at = new Date().toISOString(); M.personal = j.personal || M.personal; M.warn = j.warn || ""; M.weak = !!j.weakKey; persist();
+    if (!first && fresh.length) { M.newUntil = Date.now() + 15000; toast(fresh.length === 1 ? `📧 New mail · ${fresh[0].name || fresh[0].from}` : `📧 ${fresh.length} new mails`); }
+    if (loud) toast(fresh.length ? "Mail updated ✓" : "No new mail");
+  } catch (e) { M.err = e.message || String(e); if (loud) toast("Mail: " + M.err); }
+  finally { M.loading = false; mailChrome(); paintStatus(); paintList(); }
+}
+
+// ───────── views ─────────
+const chipsHTML = () => {
+  const today = new Date(), c = k => M.list.filter(m => k === "unread" ? !m.read : k === "star" ? m.star : k === "att" ? m.att : k === "uni" ? m.origin === "University" : k === "today" ? sameDay(new Date(m.date), today) : true).length;
+  return [["all", "All"], ["unread", "Unread"], ["today", "Today"], ["star", "★ Starred"], ["att", "📎 Files"], ["uni", "🎓 University"]]
+    .map(([k, l]) => `<button type="button" class="chip ${M.f === k ? "on" : ""}" data-mf="${k}">${l}${c(k) && k !== "all" ? ` <small>${c(k)}</small>` : ""}</button>`).join("");
+};
+function skeleton() { return Array.from({ length: 6 }, () => '<div class="mi sk"><span class="mi-av"></span><span class="mi-b"><i></i><i></i><i></i></span></div>').join(""); }
+function listHTML() {
+  const l = visible();
+  if (!l.length) return M.loading && !M.list.length ? skeleton() : `<div class="empty2 mxempty"><div class="eic">${M.list.length ? "🔎" : "✉️"}</div><b>${M.list.length ? "No mail matches" : "No mail yet"}</b><span>${M.list.length ? "Try another filter or search." : M.err ? "" : "Mail forwarded from " + esc(M.personal || "your personal Gmail") + " will appear here."}</span>${M.list.length ? '<button class="btn sm" id="mclear">Clear filters</button>' : ""}</div>`;
+  const oi = M.open ? l.findIndex(m => m.id === M.open) : -1, lim = Math.max(M.shown, oi + 1), part = l.slice(0, lim), rest = l.length - part.length, grouped = M.sort === "new" || M.sort === "old";
+  let last = "", out = "";
+  part.forEach(m => {
+    if (grouped) { const g = groupOf(m.date); if (g !== last) { last = g; out += `<div class="mx-grp">${esc(g)}</div>`; } }
+    const on = M.sel.has(m.id);
+    out += `<div class="mi ${m.read ? "" : "un"} ${M.open === m.id ? "on" : ""} ${on ? "sel" : ""}" role="button" tabindex="0" data-mid="${esc(m.id)}">
+    ${M.selMode ? `<span class="mi-ck ${on ? "on" : ""}" aria-hidden="true">${on ? "✓" : ""}</span>` : ""}<span class="mi-av" style="--h:${hue(m.from || m.name)}">${esc(initial(m))}</span>
+    <span class="mi-b"><span class="mi-top"><b class="mi-from">${hl(m.name || m.from)}</b>${M.fresh.has(m.id) && !m.read ? '<em class="mi-new">NEW</em>' : ""}<time>${esc(when(m.date))}</time></span>
+      <span class="mi-sub">${hl(m.subject || "(no subject)")}${m.att ? ` <i class="mi-clip">📎${m.att > 1 ? m.att : ""}</i>` : ""}${m.origin === "University" ? ' <i class="mi-uni">🎓</i>' : ""}</span>
+      <span class="mi-sn">${hl(m.snippet)}</span></span>
+    <span class="mi-star ${m.star ? "on" : ""}" data-star="${esc(m.id)}" role="button" aria-label="Star" title="Star">★</span></div>`;
+  });
+  return out + (rest > 0 ? `<div class="mx-more"><button type="button" class="btn" id="mmore">See more · ${rest} more mail${rest === 1 ? "" : "s"}</button></div>` : "");
+}
+const statusText = () => M.loading ? "Checking for mail…" : M.err ? "⚠️ " + M.err : M.at ? `${M.list.length} mail${M.list.length === 1 ? "" : "s"} · updated ${agoShort(M.at)}` : "";
+function notesHTML() {
+  return (M.weak ? `<div class="mx-note warn">🔐 Your API key is still the default “unihelp”. Mail is private — change <code>API_KEY</code> in the script and in Settings to a long random value.</div>` : "")
+    + (M.warn ? `<div class="mx-note bad">⚠️ ${esc(M.warn)}</div>` : "");
+}
+VIEWS.mail = () => {
+  if (!connected()) return `<div class="card mxempty"><h3>Mails</h3><p class="muted">Connect your Google Sheet first — Mails use the same Apps Script URL and key.</p><a class="btn pri" href="#settings">Open Settings</a></div>`;
+  return `<div class="mailx ${M.open ? "reading" : ""}">
+    <section class="card mx-list">
+      <div class="mx-tools">
+        <div class="mx-row"><div class="srch" style="flex:1"><input type="search" id="mq" placeholder="Search mail…  ( / )" value="${esc(M.q)}" autocomplete="off"></div>
+          <button class="btn sm" id="mrefresh" title="Check now">⟳</button><button class="btn sm ${M.selMode ? "on" : ""}" id="msel" title="Select several mails">☑</button></div>
+        <div class="chips mchips" id="mchips">${chipsHTML()}</div>
+        <div class="mx-row"><select id="msort" class="mx-sort" aria-label="Sort mails"><option value="new" ${M.sort === "new" ? "selected" : ""}>↓ Newest first</option><option value="old" ${M.sort === "old" ? "selected" : ""}>↑ Oldest first</option><option value="unread" ${M.sort === "unread" ? "selected" : ""}>● Unread first</option><option value="from" ${M.sort === "from" ? "selected" : ""}>A–Z Sender</option></select>
+          <button class="btn sm" id="mallread" title="Mark all as read">✓✓ Read all</button></div>
+        <div class="mx-bulk" id="mbulk" hidden></div>
+        <div class="tiny" id="mstatus">${esc(statusText())}</div><div id="mnotes">${notesHTML()}</div>
+      </div>
+      <div id="mlist">${listHTML()}</div>
+    </section>
+    <section class="card mx-read" id="mread">${readerHTML()}</section></div>`;
+};
+BIND.mail = () => {
+  hydrate(); paintBulk(); if (!M.at && !M.loading) refresh(true, false);
+  const l = $("#mlist"), a = l && l.querySelector(".mi.on"); if (a && a.scrollIntoView) a.scrollIntoView({ block: "nearest" });
+};
+
+function readerHead(m, f) {
+  const subj = (f && f.subject) || m.subject || "", re = /^re:/i.test(subj) ? subj : "Re: " + subj, fw = /^fwd?:/i.test(subj) ? subj : "Fwd: " + subj;
+  const l = visible(), i = l.findIndex(x => x.id === m.id);
+  return `<div class="rd-h"><button class="btn sm" id="mback" aria-label="Back">‹ Back</button><button class="btn sm" data-step="-1" title="Newer (k)" ${i > 0 ? "" : "disabled"}>↑</button><button class="btn sm" data-step="1" title="Older (j)" ${i >= 0 && i < l.length - 1 ? "" : "disabled"}>↓</button><span class="sp"></span>
+    <button class="btn sm ${m.star ? "on" : ""}" data-rstar title="Star (s)">★</button><button class="btn sm" data-runread title="Mark as unread (u)">◉ Unread</button><button class="btn sm" data-rdel title="Delete from UniHelp (Delete)">🗑 Delete</button>
+    ${f && f.from ? `<a class="btn sm" href="mailto:${esc(f.replyTo || f.from)}?subject=${encodeURIComponent(re)}">↩ Reply</a><a class="btn sm" href="mailto:?subject=${encodeURIComponent(fw)}&body=${encodeURIComponent("\n\n---------- Forwarded ----------\nFrom: " + (m.name || m.from) + " <" + m.from + ">\nDate: " + whenFull(m.date) + "\nSubject: " + subj + "\n\n" + String(f.text || m.snippet || "").slice(0, 1500))}">↪ Forward</a>` : ""}
+    ${f && f.from ? `<button class="btn sm" data-rcopy title="Copy message text">⧉ Copy</button>` : ""}</div>`;
+}
+function readerHTML() {
+  const m = byId(M.open); if (!m) return `<div class="empty2 mxempty rd-empty"><div class="eic">📬</div><b>Select a mail to read</b><span>Full message and attachments open here.</span></div>`;
+  const f = M.msgs[M.open], who = f && f.from ? f : m;
+  let body;
+  if (!f || f.loading) body = `<div class="rd-load"><span class="spin"></span> Opening message…</div>`;
+  else if (f.err) body = `<div class="mx-note bad">⚠️ ${esc(f.err)}</div><button class="btn sm" id="mretry">Try again</button>`;
+  else {
+    const remote = f.html && !M.images && /<img[^>]+src\s*=\s*["']?https?:/i.test(f.html);
+    const alist = Array.isArray(f.atts) ? f.atts : [], atts = alist.map((a, i) => a.embedded ? "" : `<div class="att"><span class="att-i">${fico(a.name, a.mime)}</span><div class="att-b"><b>${esc(a.name)}</b><small>${sz(a.size)} · ${esc(a.mime)}</small></div>
+      ${canView(a) ? `<button class="btn sm" data-apv="${i}">View</button>` : ""}<button class="btn sm pri" data-adl="${i}">⬇ Download</button></div>`).join("");
+    const attBox = atts ? `<div class="atts top"><h4>📎 Attachments (${alist.filter(a => !a.embedded).length})</h4>${atts}</div>` : "";
+    body = `${attBox}${remote ? `<div class="mx-note">🖼 Remote images are blocked for privacy. <button class="btn sm" id="mimg">Load images</button></div>` : ""}
+      ${f.html ? `<iframe class="mframe" id="mframe" title="Mail" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>` : `<div class="mtext">${linkify(f.text)}</div>`}
+      `;
+  }
+  return `<div id="rdhead">${readerHead(m, f)}</div>
+    <h2 class="rd-sub">${esc(who.subject || m.subject || "(no subject)")}</h2>
+    <div class="rd-meta"><span class="mi-av" style="--h:${hue(m.from)}">${esc(initial(m))}</span><div><b>${esc(m.name || m.from)}</b> <span class="tiny">&lt;${esc(m.from)}&gt;</span>
+      <div class="tiny">to ${esc((f && f.to) || m.to || "me")}${f && f.cc ? " · cc " + esc(f.cc) : ""} · ${esc(whenFull(m.date))}${m.origin === "University" ? ' · <span class="pill">🎓 University</span>' : ""}</div></div></div>
+    <div class="rd-body">${body}</div>`;
+}
+
+// ───────── partial repaints (keep the open message steady) ─────────
+function paintList() { const el = $("#mlist"); if (el) el.innerHTML = listHTML(); const c = $("#mchips"); if (c) c.innerHTML = chipsHTML(); }
+function paintStatus() { const s = $("#mstatus"); if (s) s.textContent = statusText(); const n = $("#mnotes"); if (n) n.innerHTML = notesHTML(); const b = $("#mrefresh"); if (b) b.classList.toggle("spinning", M.loading); }
+function paintReaderHead() { const m = byId(M.open), el = $("#rdhead"); if (m && el) el.innerHTML = readerHead(m, M.msgs[M.open]); }
+function paintReader() { const el = $("#mread"); if (!el) return; el.innerHTML = readerHTML(); const w = $(".mailx"); if (w) w.classList.toggle("reading", !!M.open); hydrate(); }
+
+function buildDoc(html) {
+  const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src data:${M.images ? " https: http:" : ""}; font-src data:${M.images ? " https:" : ""}`;
+  const clean = String(html).replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<(meta|base|link|object|embed|iframe)\b[^>]*>/gi, "");
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html{color-scheme:light}body{margin:0;padding:16px;font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1b1f27;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a{color:#2b59ff}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #d0d6e2;color:#555}</style></head><body>${clean}</body></html>`;
+}
+function hydrate() {
+  const f = M.msgs[M.open], fr = $("#mframe"); if (!fr || !f || !f.html) return;
+  const fit = () => { try { fr.style.height = Math.max(160, fr.contentDocument.documentElement.scrollHeight + 4) + "px"; } catch (e) { } };
+  fr.onload = () => { fit(); try { new ResizeObserver(fit).observe(fr.contentDocument.body); } catch (e) { } };
+  fr.srcdoc = buildDoc(f.html);
+}
+async function openMail(id) {
+  const m = byId(id); if (!m) return; M.open = id; M.images = false; if (!m.read) mark(id, { read: true });
+  const w = $(".mailx"); if (w) w.classList.add("reading"); paintList();
+  if (!M.msgs[id] || M.msgs[id].err) { M.msgs[id] = { loading: true }; paintReader(); try { M.msgs[id] = fixMime((await api({ action: "mailget", id })).mail); } catch (e) { M.msgs[id] = { err: e.message }; } }
+  if (M.open === id) paintReader();
+  if (window.scrollTo && matchMedia("(max-width:900px)").matches) window.scrollTo(0, 0);
+}
+function closeMail() { M.open = null; const w = $(".mailx"); if (w) w.classList.remove("reading"); paintReader(); paintList(); }
+
+// ───────── attachments ─────────
+async function blobOf(idx) {
+  const f = M.msgs[M.open], a = f.atts[idx], key = M.open + "|" + a.part; if (M.blobs[key]) return M.blobs[key];
+  const j = await api({ action: "mailatt", id: M.open, att: a.part });
+  if (j.tooBig) throw new Error(`“${a.name}” is ${sz(j.size)} — too large to download here. Open the original in Gmail.`);
+  let b64 = String(j.data || "").replace(/-/g, "+").replace(/_/g, "/").replace(/[^A-Za-z0-9+\/]/g, ""); while (b64.length % 4) b64 += "=";
+  const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const blob = new Blob([u], { type: a.mime || "application/octet-stream" }); return (M.blobs[key] = { blob, url: URL.createObjectURL(blob) });
+}
+function saveAs(url, name) { const a = document.createElement("a"); a.href = url; a.download = name; a.rel = "noopener"; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500); }
+const MOBILE = (() => { try { return matchMedia("(pointer:coarse)").matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); } catch (e) { return false; } })();
+const canShareFile = (blob, name) => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch (e) { return false; } };
+// Phones only allow opening / saving files from a direct tap — so after the file is fetched we show a sheet with real links to tap.
+async function attSheet(a, b, preview) {
+  let body = "";
+  if (preview && /^image\//.test(a.mime)) body = `<img class="pv-img" src="${b.url}" alt="${esc(a.name)}">`;
+  else if (preview && a.mime === "application/pdf") body = MOBILE ? `<div class="mx-note">📕 PDFs can't be previewed inside the app on phones — tap <b>Open</b> to read it, or <b>Download</b> to save it.</div>` : `<iframe class="pv-frame" src="${b.url}" title="${esc(a.name)}"></iframe><div class="tiny" style="margin-top:8px">PDF not showing? Use Open or Download.</div>`;
+  else if (preview && /^text\/|json|csv|xml/.test(a.mime)) body = `<pre class="pv-text">${esc((await b.blob.text()).slice(0, 200000))}</pre>`;
+  else body = `<div class="mxempty"><div class="eic">${fico(a.name, a.mime)}</div><b>${esc(a.name)}</b><span>${sz(b.blob.size || a.size)} · ready</span></div>`;
+  const share = canShareFile(b.blob, a.name);
+  const sh = $("#sheet"); sh.classList.add("wide", "mailv");
+  sh.innerHTML = `<div class="pv-h"><b>${fico(a.name, a.mime)} ${esc(a.name)}</b><span class="sp"></span><button class="btn sm" id="pvx" aria-label="Close">✕</button></div>
+    <div class="pv-h"><a class="btn sm" href="${b.url}" target="_blank" rel="noopener">↗ Open</a><a class="btn sm pri" href="${b.url}" download="${esc(a.name)}">⬇ Download</a>${share ? `<button class="btn sm" id="pvsh">📤 Share / Save</button>` : ""}</div>${body}
+    ${MOBILE ? `<div class="tiny" style="margin-top:10px">Tip: if Download does nothing on your phone, use <b>Share / Save → Save to Files</b>, or <b>Open</b> and save from there.</div>` : ""}`;
+  $("#modal").classList.add("on"); $("#pvx").onclick = closeModal;
+  const s = $("#pvsh"); if (s) s.onclick = () => { try { navigator.share({ files: [new File([b.blob], a.name, { type: b.blob.type })], title: a.name }).catch(() => { }); } catch (e) { toast("Sharing isn't available here"); } };
+}
+async function attAction(i, btnSel, fn) {
+  const btn = document.querySelector(btnSel), label = btn && btn.textContent; if (btn) { if (btn.dataset.busy) return; btn.dataset.busy = "1"; btn.textContent = "Loading…"; }
+  try { await fn(); } catch (e) { toast(e.message || "Could not open the file"); } finally { if (btn) { delete btn.dataset.busy; btn.textContent = label; } }
+}
+function downloadAtt(i) {
+  return attAction(i, `[data-adl="${i}"]`, async () => {
+    const a = M.msgs[M.open].atts[i], b = await blobOf(i);
+    if (MOBILE) return attSheet(a, b, false);          // phone: needs a fresh tap on a real link
+    saveAs(b.url, a.name); toast("Downloaded " + a.name + " ✓");
+  });
+}
+function previewAtt(i) {
+  return attAction(i, `[data-apv="${i}"]`, async () => { const a = M.msgs[M.open].atts[i]; await attSheet(a, await blobOf(i), true); });
+}
+
+// ───────── events (delegated, installed once) ─────────
+document.addEventListener("click", e => {
+  if (route() !== "mail" || e.target.closest("#modal")) return; const t = e.target; let el;
+  if ((el = t.closest("[data-star]"))) { e.stopPropagation(); const m = byId(el.dataset.star); if (m) mark(m.id, { star: !m.star }); return; }
+  if ((el = t.closest("[data-mid]"))) { const id = el.dataset.mid; if (M.selMode) { M.sel.has(id) ? M.sel.delete(id) : M.sel.add(id); paintList(); return void paintBulk(); } return void openMail(id); }
+  if ((el = t.closest("[data-bk]"))) { const k = el.dataset.bk; if (k === "x") return void setSel(false); if (k === "all") { visible().forEach(m => M.sel.add(m.id)); paintList(); return void paintBulk(); } return void bulk(k); }
+  if (t.closest("#msel")) return void setSel(!M.selMode);
+  if (t.closest("#mclear")) { M.f = "all"; M.q = ""; M.shown = PAGE; const q = $("#mq"); if (q) q.value = ""; return void paintList(); }
+  if ((el = t.closest("[data-step]"))) return void step(+el.dataset.step);
+  if (t.closest("[data-rcopy]")) { const f = M.msgs[M.open]; const txt = (f && (f.text || (f.html ? new DOMParser().parseFromString(f.html, "text/html").body.textContent : ""))) || ""; return void (navigator.clipboard ? navigator.clipboard.writeText(txt.trim()).then(() => toast("Message copied ✓"), () => toast("Could not copy")) : toast("Copy isn't available here")); }
+  if (t.closest("#mmore")) { M.shown += PAGE; return void paintList(); }
+  if ((el = t.closest("[data-mf]"))) { M.f = el.dataset.mf; M.shown = PAGE; paintList(); return void ($("#mchips").innerHTML = chipsHTML()); }
+  if (t.closest("#mrefresh")) return void refresh(true, true);
+  if (t.closest("#mallread")) return void markAllRead();
+  if (t.closest("#mback")) return void closeMail();
+  if (t.closest("#mretry")) return void openMail(M.open);
+  if (t.closest("#mimg")) { M.images = true; return void paintReader(); }
+  if (t.closest("[data-rstar]")) { const m = byId(M.open); return void (m && mark(m.id, { star: !m.star })); }
+  if (t.closest("[data-runread]")) { mark(M.open, { read: false }); return void closeMail(); }
+  if (t.closest("[data-rdel]")) return void deleteMail(M.open);
+  if ((el = t.closest("[data-apv]"))) return void previewAtt(+el.dataset.apv);
+  if ((el = t.closest("[data-adl]"))) return void downloadAtt(+el.dataset.adl);
+});
+document.addEventListener("change", e => { if (route() === "mail" && e.target && e.target.id === "msort") { M.sort = e.target.value; save("uh_mail_sort", M.sort); M.shown = PAGE; paintList(); paintReaderHead(); } });
+document.addEventListener("keydown", e => {
+  if (route() !== "mail") return;
+  if (e.key === "Enter" && e.target.matches && e.target.matches(".mi")) return void (M.selMode ? e.target.click() : openMail(e.target.dataset.mid));
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || $("#modal").classList.contains("on")) return;
+  const typing = e.target.closest && e.target.closest("input,textarea,select,[contenteditable]");
+  if (e.key === "Escape") { if (typing && e.target.id === "mq") { e.target.blur(); return; } if (M.selMode) return void setSel(false); if (M.open) return void closeMail(); return; }
+  if (typing) return;
+  if (e.key === "/") { e.preventDefault(); const q = $("#mq"); if (q) q.focus(); }
+  else if (e.key === "j" || e.key === "k") { const l = visible(); if (!l.length) return; const i = l.findIndex(m => m.id === M.open); const t = l[e.key === "j" ? Math.min(l.length - 1, i + 1) : Math.max(0, i < 0 ? 0 : i - 1)]; if (t) { openMail(t.id); const el = $(`.mi[data-mid="${CSS.escape(t.id)}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" }); } }
+  else if (M.open && e.key === "s") { const m = byId(M.open); if (m) mark(m.id, { star: !m.star }); }
+  else if (M.open && e.key === "u") { mark(M.open, { read: false }); closeMail(); }
+  else if (M.open && (e.key === "Delete" || e.key === "#")) deleteMail(M.open);
+});
+document.addEventListener("input", e => { if (e.target && e.target.id === "mq") { M.q = e.target.value; M.shown = PAGE; paintList(); } });
+
+// ───────── Home: animated mail icon only (no card) + nav badge ─────────
+const ENV = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <rect class="ml" x="6.500" y="7" width="11" height="8" rx="1.200" fill="currentColor" fill-opacity=".35" stroke="none"/>
+  <rect x="3" y="7.500" width="18" height="12" rx="2" fill="var(--card2,#212835)"/><path class="mf" d="M3.600 9 12 14.500 20.400 9"/></svg>`;
+function mailChrome() {
+  const n = unread(), top = $(".top"); if (!top) return;
+  let b = $("#mailico");
+  if (!b) { b = document.createElement("a"); b.id = "mailico"; b.className = "mailico"; b.href = "#mail"; top.insertBefore(b, $("#minitimer") || $("#syncbtn")); }
+  const on = route() === "home" && n > 0;
+  b.classList.toggle("on", on); b.classList.toggle("new", on && Date.now() < M.newUntil);
+  if (b.dataset.n !== String(n)) { b.dataset.n = String(n); b.innerHTML = n ? `${ENV}<i>${n > 99 ? "99+" : n}</i>` : ""; }
+  b.title = `${n} unread mail${n === 1 ? "" : "s"}`; b.setAttribute("aria-label", b.title);
+  const nb = $("#mnb"); if (nb) { nb.hidden = !n; nb.textContent = n > 99 ? "99+" : n; }
+  if (M.newUntil > Date.now()) setTimeout(() => { if (Date.now() >= M.newUntil) mailChrome(); }, M.newUntil - Date.now() + 50);
+}
+const _r = render;
+render = function () { _r.apply(this, arguments); try { mailChrome(); } catch (e) { console.error(e); } };
+render.force = _r.force;
+
+// ───────── background checks ─────────
+setInterval(() => { if (!document.hidden && navigator.onLine && connected()) refresh(false, false); }, 120000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && connected() && (!M.at || Date.now() - new Date(M.at) > 60000)) refresh(false, false); });
+setTimeout(() => { if (connected()) refresh(false, false); }, 1800);
+
+buildNav(); render.force = true; render();
+})();
+;
+
+/* ═════════════════ focus.js ═════════════════ */
+/* UniHelp v10.7 — Modern Focus Studio (loads after mail.js; leaves all other pages & sync untouched).
+ * • Unified 2-column studio with zero duplicate cards (isolated #fx2-card so legacy #tcard hooks never touch it).
+ * • 6-species continuous SVG Botanical Growth Engine (zero planting bugs / no tick clashes).
+ * • 5 studio themes (Obsidian, Botanical, Nordic, Amber, Mono) scoped to Focus, Zen & Pop-out.
+ * • 3-tier Pop-out Timer (Document PiP -> Canvas Video PiP -> Draggable Floating Widget). */
+(() => {
+"use strict";
+
+const K_FS = "uh_focus_studio";
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * clamp(t, 0, 1);
+const ease = t => { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); };
+const seg = (p, a, b) => ease((p - a) / (b - a));
+
+// ───────── Persistent Focus Studio Extras (separate from uh_plus so Sleep/Plan stay untouched) ─────────
+function loadFS() {
+  const d = Object.assign({
+    tab: "queue",
+    intention: "",
+    tech: "classic",
+    plants: {},
+    distractions: [],
+    reflections: []
+  }, load(K_FS, {}) || {});
+  if (!d._migrated) {
+    try {
+      const legacy = (load("uh_plus", {}) || {}).dist;
+      if (Array.isArray(legacy) && legacy.length && !d.distractions.length) {
+        d.distractions = legacy.slice(-150);
+      }
+    } catch { }
+    d._migrated = true;
+    save(K_FS, d);
+  }
+  return d;
+}
+const FS = loadFS();
+const saveFS = () => save(K_FS, FS);
+
+// ───────── Themes ─────────
+const THEMES = [
+  { id: "obsidian", name: "Obsidian", dot: "#ff7a59" },
+  { id: "botanical", name: "Botanical", dot: "#34d399" },
+  { id: "nordic", name: "Nordic", dot: "#38bdf8" },
+  { id: "amber", name: "Amber", dot: "#f59e0b" },
+  { id: "mono", name: "Mono", dot: "#cbd5e1" }
+];
+const THEME_MAP = { midnight: "obsidian", forest: "botanical", ocean: "nordic", espresso: "amber", slate: "mono" };
+function curTheme() {
+  const raw = S.settings.pomo.theme || "obsidian";
+  const mapped = THEME_MAP[raw] || raw;
+  return THEMES.some(t => t.id === mapped) ? mapped : "obsidian";
+}
+function isPlantMode() { return S.settings.pomo.style === "plant"; }
+
+// ───────── Presets, Study Techniques & Distractions ─────────
+const PRESETS = [
+  { id: "sprint", label: "15m Sprint", focus: 15, short: 3, long: 10 },
+  { id: "classic", label: "25m Classic", focus: 25, short: 5, long: 15 },
+  { id: "deep", label: "50m Deep", focus: 50, short: 10, long: 20 },
+  { id: "flow", label: "90m Flow", focus: 90, short: 15, long: 30 }
+];
+
+const TECHNIQUES = [
+  { id: "classic", name: "🍅 Pomodoro (25/5)", f: 25, s: 5, l: 15, tip: "Work in crisp 25m sprints with 5m resets. Best for assignments & problem sets." },
+  { id: "deep", name: "🧠 Deep Work (50/10)", f: 50, s: 10, l: 20, tip: "Longer immersion block for coding, lab reports, and heavy reading." },
+  { id: "feynman", name: "✍️ Feynman Sprint (30/5)", f: 30, s: 5, l: 15, tip: "Study for 25m, then spend the last 5m explaining the concept in plain words." },
+  { id: "ultradian", name: "⚡ Ultradian Flow (90/20)", f: 90, s: 20, l: 30, tip: "Matches natural 90-minute brain focus cycles for exam prep & past papers." }
+];
+
+const DISTRACTIONS = [
+  { k: "Phone", ic: "📱" }, { k: "Social", ic: "💬" }, { k: "Fatigue", ic: "😴" }, { k: "Noise", ic: "🔊" },
+  { k: "Mind", ic: "💭" }, { k: "Tabs", ic: "🌐" }, { k: "Snack", ic: "☕" }, { k: "Other", ic: "✨" }
+];
+
+// ───────── 6-Species Botanical Growth Engine ─────────
+const SPECIES = [
+  { id: "auto", ic: "✨", name: "Auto" },
+  { id: "sunflower", ic: "🌻", name: "Sunflower" },
+  { id: "sakura", ic: "🌸", name: "Sakura" },
+  { id: "monstera", ic: "🪴", name: "Monstera" },
+  { id: "bonsai", ic: "🎍", name: "Bonsai" },
+  { id: "cactus", ic: "🌵", name: "Desert" },
+  { id: "lotus", ic: "🪷", name: "Lotus" }
+];
+const SPECIES_MAP = Object.fromEntries(SPECIES.map(s => [s.id, s]));
+
+function resolveSpecies(sel, mins) {
+  if (sel && sel !== "auto" && SPECIES_MAP[sel]) return sel;
+  const m = Number(mins) || S.settings.pomo.focus || 25;
+  if (m >= 60) return "lotus";
+  if (m >= 45) return "sakura";
+  if (m >= 30) return "bonsai";
+  if (m >= 20) return "sunflower";
+  return "monstera";
+}
+
+function speciesForRow(r) {
+  if (r.ID && FS.plants[r.ID] && SPECIES_MAP[FS.plants[r.ID]]) return SPECIES_MAP[FS.plants[r.ID]];
+  const sp = resolveSpecies("auto", Number(r.Minutes) || 25);
+  return SPECIES_MAP[sp] || SPECIES_MAP.sunflower;
+}
+
+function growthState() {
+  const st = T.st;
+  const total = Math.max(1, Number(st.total || T.dur(st.mode)) || 1500);
+  const left = clamp(T.left(), 0, total);
+  const rawP = clamp(1 - left / total, 0, 1);
+  const isBreak = st.mode !== "focus";
+  const p = isBreak ? 1 : rawP;
+  const activeMins = Math.round(total / 60);
+  const sp = resolveSpecies(S.settings.pomo.species || "auto", activeMins);
+  const spObj = SPECIES_MAP[sp] || SPECIES_MAP.sunflower;
+
+  let stageIdx = 0, stageName = "Ready to plant";
+  if (isBreak) { stageIdx = 6; stageName = `${spObj.name} · Resting in Bloom`; }
+  else if (!st.running && rawP < 0.005) { stageIdx = 0; stageName = `Seed ready · ${spObj.name}`; }
+  else if (rawP < 0.16) { stageIdx = 1; stageName = "Germinating"; }
+  else if (rawP < 0.38) { stageIdx = 2; stageName = "First Sprout"; }
+  else if (rawP < 0.68) { stageIdx = 3; stageName = "Growing Foliage"; }
+  else if (rawP < 0.94) { stageIdx = 4; stageName = "Budding"; }
+  else { stageIdx = 5; stageName = `${spObj.name} · Full Bloom!`; }
+
+  return { p, rawP, isBreak, sp, spObj, stageIdx, stageName, left, total };
+}
+
+let svgUid = 0;
+function buildPlantSVG(sp, p, isBreak) {
+  p = clamp(Number(p) || 0, 0, 1);
+  const gid = "fp" + (++svgUid);
+  const glowOp = lerp(0.14, isBreak ? 0.42 : 0.55, p).toFixed(2);
+  const bloom = seg(p, 0.72, 1.0);
+  const foliage = seg(p, 0.28, 0.80);
+  const sprout = seg(p, 0.02, 0.32);
+  const stemH = lerp(0, 74, seg(p, 0.06, 0.75));
+  const stemTop = 158 - stemH;
+
+  const isLotus = sp === "lotus";
+  const isBonsai = sp === "bonsai";
+  let pot = "";
+  if (isLotus) {
+    pot = `
+      <ellipse cx="110" cy="176" rx="56" ry="18" fill="url(#${gid}w)" stroke="#67e8f9" stroke-opacity=".35" stroke-width="1.5"/>
+      <ellipse cx="110" cy="175" rx="42" ry="11" fill="none" stroke="#a5f3fc" stroke-opacity=".22" stroke-width="1"/>
+      <path d="M56 176 Q66 204 110 204 Q154 204 164 176 Z" fill="#1e293b" stroke="#475569" stroke-width="1.2"/>`;
+  } else if (isBonsai) {
+    pot = `
+      <path d="M56 168 L164 168 L156 196 Q154 202 146 202 L74 202 Q66 202 64 196 Z" fill="url(#${gid}p)" stroke="#64748b" stroke-opacity=".4" stroke-width="1.2"/>
+      <rect x="52" y="162" width="116" height="9" rx="4.5" fill="#475569"/>
+      <ellipse cx="110" cy="166" rx="50" ry="7" fill="#3b2618"/>`;
+  } else {
+    pot = `
+      <path d="M72 162 L148 162 L138 202 Q136 206 130 206 L90 206 Q84 206 82 202 Z" fill="url(#${gid}p)"/>
+      <rect x="66" y="154" width="88" height="12" rx="6" fill="#d97757"/>
+      <ellipse cx="110" cy="160" rx="37" ry="6.5" fill="#462b1c"/>`;
+  }
+
+  let body = "";
+  if (p < 0.03) {
+    body = `
+      <ellipse cx="110" cy="157" rx="7" ry="4.5" fill="#c08457" stroke="#f5cfa0" stroke-width="1"/>
+      <circle cx="110" cy="156" r="13.0" fill="none" stroke="#34d399" stroke-opacity=".35" stroke-dasharray="3 3"/>`;
+  } else if (sp === "cactus") {
+    const h = lerp(16, 78, seg(p, 0.03, 0.82));
+    const w = lerp(12, 26, seg(p, 0.03, 0.7));
+    const y = 160 - h;
+    const arm = seg(p, 0.38, 0.78);
+    body = `
+      <g>
+        ${arm > 0.05 ? `<path d="M${110 - w * 0.45} ${y + h * 0.56} Q${110 - w - 18 * arm} ${y + h * 0.56} ${110 - w - 15 * arm} ${y + h * 0.56 - 28 * arm}" fill="none" stroke="#22c55e" stroke-width="${lerp(6, 13, arm).toFixed(1)}" stroke-linecap="round"/>` : ""}
+        ${arm > 0.25 ? `<path d="M${110 + w * 0.45} ${y + h * 0.46} Q${110 + w + 18 * arm} ${y + h * 0.46} ${110 + w + 14 * arm} ${y + h * 0.46 - 24 * arm}" fill="none" stroke="#16a34a" stroke-width="${lerp(5, 12, arm).toFixed(1)}" stroke-linecap="round"/>` : ""}
+        <rect x="${(110 - w / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${(h + 4).toFixed(1)}" rx="${(w / 2).toFixed(1)}" fill="url(#${gid}g)"/>
+        <line x1="110" y1="${(y + 6).toFixed(1)}" x2="110" y2="159" stroke="#86efac" stroke-opacity=".35" stroke-width="1.5"/>
+        ${bloom > 0.05 ? `<g transform="translate(110 ${(y + 1).toFixed(1)}) scale(${bloom.toFixed(2)})">
+          ${[-50, -25, 0, 25, 50].map(a => `<ellipse cx="0" cy="-9" rx="5.5" ry="11" fill="#fb7185" transform="rotate(${a})"/>`).join("")}
+          <circle cx="0" cy="-3" r="5" fill="#fde047"/>
+        </g>` : ""}
+      </g>`;
+  } else if (sp === "lotus") {
+    const padS = seg(p, 0.05, 0.55);
+    const flS = seg(p, 0.35, 1.0);
+    body = `
+      <g>
+        <g transform="translate(82 172) scale(${padS.toFixed(2)})"><ellipse cx="0" cy="0" rx="22" ry="8" fill="#15803d"/><path d="M0 0 L18 -4" stroke="#0f172a" stroke-width="2"/></g>
+        <g transform="translate(138 172) scale(${padS.toFixed(2)})"><ellipse cx="0" cy="0" rx="22" ry="8" fill="#16a34a"/><path d="M0 0 L-18 -4" stroke="#0f172a" stroke-width="2"/></g>
+        <path d="M110 174 Q108 ${lerp(172, 134, flS).toFixed(1)} 110 ${lerp(168, 118, flS).toFixed(1)}" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round"/>
+        ${flS > 0.05 ? `<g transform="translate(110 ${lerp(166, 116, flS).toFixed(1)}) scale(${lerp(0.25, 1.05, flS).toFixed(2)})">
+          ${[-68, -44, -22, 0, 22, 44, 68].map((a, i) => `<ellipse cx="0" cy="-16" rx="9" ry="22" fill="${i % 2 ? "#fde68a" : "#fbcfe8"}" fill-opacity=".92" transform="rotate(${a})"/>`).join("")}
+          ${[-30, 0, 30].map(a => `<ellipse cx="0" cy="-13" rx="7" ry="16" fill="#fffbeb" transform="rotate(${a})"/>`).join("")}
+          <circle cx="0" cy="-4" r="7" fill="#fbbf24"/>
+        </g>` : ""}
+      </g>`;
+  } else if (sp === "sakura" || sp === "bonsai") {
+    const isSak = sp === "sakura";
+    const tH = lerp(12, 80, seg(p, 0.03, 0.72));
+    const topY = 164 - tH;
+    const br = seg(p, 0.25, 0.78);
+    const crown = seg(p, 0.42, 1.0);
+    const c1 = isSak ? "#f9a8d4" : "#22c55e", c2 = isSak ? "#fbcfe8" : "#4ade80", c3 = isSak ? "#f472b6" : "#15803d";
+    body = `
+      <g>
+        <path d="M110 165 C96 ${165 - tH * 0.35} 124 ${165 - tH * 0.68} 108 ${topY.toFixed(1)}" fill="none" stroke="#784a31" stroke-width="${lerp(4, 11, seg(p, 0.05, 0.7)).toFixed(1)}" stroke-linecap="round"/>
+        ${br > 0.05 ? `
+          <path d="M107 ${(topY + tH * 0.36).toFixed(1)} Q${107 - 24 * br} ${(topY + tH * 0.2).toFixed(1)} ${107 - 36 * br} ${(topY + tH * 0.08).toFixed(1)}" fill="none" stroke="#6b3f28" stroke-width="${lerp(2, 6, br).toFixed(1)}" stroke-linecap="round"/>
+          <path d="M111 ${(topY + tH * 0.26).toFixed(1)} Q${111 + 24 * br} ${(topY + tH * 0.14).toFixed(1)} ${111 + 36 * br} ${(topY + tH * 0.04).toFixed(1)}" fill="none" stroke="#6b3f28" stroke-width="${lerp(2, 6, br).toFixed(1)}" stroke-linecap="round"/>` : ""}
+        ${crown > 0.05 ? `
+          <g opacity="${lerp(0.4, 1, crown).toFixed(2)}">
+            <ellipse cx="72.0" cy="${(topY + 14).toFixed(1)}" rx="${(24 * crown).toFixed(1)}" ry="${(15 * crown).toFixed(1)}" fill="${c3}"/>
+            <ellipse cx="148.0" cy="${(topY + 12).toFixed(1)}" rx="${(23 * crown).toFixed(1)}" ry="${(14 * crown).toFixed(1)}" fill="${c3}"/>
+            <ellipse cx="110" cy="${(topY - 2).toFixed(1)}" rx="${(34 * crown).toFixed(1)}" ry="${(22 * crown).toFixed(1)}" fill="${c1}"/>
+            <ellipse cx="92" cy="${(topY + 4).toFixed(1)}" rx="${(22 * crown).toFixed(1)}" ry="${(15 * crown).toFixed(1)}" fill="${c2}"/>
+            <ellipse cx="128" cy="${(topY + 4).toFixed(1)}" rx="${(21 * crown).toFixed(1)}" ry="${(14 * crown).toFixed(1)}" fill="${c2}"/>
+          </g>` : ""}
+      </g>`;
+  } else if (sp === "monstera") {
+    const l1 = seg(p, 0.05, 0.55), l2 = seg(p, 0.25, 0.80), l3 = seg(p, 0.50, 1.0);
+    const leaf = (x, y, rot, sc, col) => sc <= 0.04 ? "" : `
+      <g transform="translate(${x} ${y}) rotate(${rot}) scale(${sc.toFixed(2)})">
+        <path d="M0 0 C-22 -14 -24 -44 0 -54 C24 -44 22 -14 0 0 Z" fill="${col}"/>
+        <path d="M0 -3 L0 -46" stroke="#bbf7d0" stroke-opacity=".55" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M-14 -22 L-4 -26 M14 -22 L4 -26 M-12 -34 L-3 -37 M12 -34 L3 -37" stroke="#082018" stroke-opacity=".42" stroke-width="2.2" stroke-linecap="round"/>
+      </g>`;
+    body = `
+      <g>
+        <path d="M110 160 Q98 138 ${lerp(110, 82, l1).toFixed(1)} ${lerp(156, 118, l1).toFixed(1)}" fill="none" stroke="#15803d" stroke-width="4" stroke-linecap="round"/>
+        <path d="M110 160 Q122 136 ${lerp(110, 138, l2).toFixed(1)} ${lerp(156, 116, l2).toFixed(1)}" fill="none" stroke="#16a34a" stroke-width="4" stroke-linecap="round"/>
+        <path d="M110 160 Q109 130 110 ${lerp(156, 100, l3).toFixed(1)}" fill="none" stroke="#22c55e" stroke-width="4.5" stroke-linecap="round"/>
+        ${leaf(lerp(110, 82, l1).toFixed(1), lerp(156, 118, l1).toFixed(1), -34, l1 * 0.9, "#15803d")}
+        ${leaf(lerp(110, 138, l2).toFixed(1), lerp(156, 116, l2).toFixed(1), 32, l2 * 0.94, "#16a34a")}
+        ${leaf(110, lerp(156, 100, l3).toFixed(1), 0, l3 * 1.08, "#22c55e")}
+      </g>`;
+  } else {
+    const bud = seg(p, 0.56, 0.82);
+    const petals = Array.from({ length: 12 }, (_, i) => {
+      const a = i * 30;
+      return `<ellipse cx="0" cy="-19" rx="5.5" ry="13" fill="${i % 2 ? "#facc15" : "#fbbf24"}" transform="rotate(${a})"/>`;
+    }).join("");
+    body = `
+      <g>
+        <path d="M110 159 Q${(110 - 5 * sprout).toFixed(1)} ${(159 - stemH * 0.5).toFixed(1)} 110 ${stemTop.toFixed(1)}" fill="none" stroke="#22c55e" stroke-width="${lerp(3, 6, foliage).toFixed(1)}" stroke-linecap="round"/>
+        ${sprout > 0.05 ? `
+          <g transform="translate(109 ${(159 - stemH * 0.34).toFixed(1)}) rotate(-42) scale(${sprout.toFixed(2)})"><ellipse cx="-11" cy="0" rx="13" ry="6.5" fill="#4ade80"/></g>
+          <g transform="translate(111 ${(159 - stemH * 0.38).toFixed(1)}) rotate(42) scale(${sprout.toFixed(2)})"><ellipse cx="11" cy="0" rx="13" ry="6.5" fill="#22c55e"/></g>` : ""}
+        ${foliage > 0.1 ? `
+          <g transform="translate(108 ${(159 - stemH * 0.68).toFixed(1)}) rotate(-28) scale(${foliage.toFixed(2)})"><ellipse cx="-16" cy="0" rx="18" ry="9" fill="#16a34a"/></g>
+          <g transform="translate(112 ${(159 - stemH * 0.64).toFixed(1)}) rotate(28) scale(${foliage.toFixed(2)})"><ellipse cx="16" cy="0" rx="18" ry="9" fill="#22c55e"/></g>` : ""}
+        ${bud > 0.05 && bloom < 0.15 ? `<circle cx="110" cy="${(stemTop - 3).toFixed(1)}" r="${(8 * bud).toFixed(1)}" fill="#84cc16" stroke="#fde047" stroke-width="1.5"/>` : ""}
+        ${bloom > 0.05 ? `<g transform="translate(110 ${(stemTop - 2).toFixed(1)}) scale(${bloom.toFixed(2)})">${petals}<circle cx="0" cy="0" r="11.5" fill="#713f12"/><circle cx="0" cy="0" r="8" fill="#451a03"/></g>` : ""}
+      </g>`;
+  }
+
+  const sparkles = p >= 0.92 ? `
+    <g fill="#fef08a" opacity="${lerp(0, 0.9, (p - 0.92) / 0.08).toFixed(2)}">
+      <circle cx="56" cy="76" r="2.2"/><circle cx="166" cy="84" r="2.6"/><circle cx="148" cy="48" r="1.8"/><circle cx="74" cy="46" r="2"/>
+    </g>` : "";
+
+  return `<svg viewBox="0 0 220 220" aria-hidden="true">
+    <defs>
+      <radialGradient id="${gid}aura" cx="50%" cy="44%" r="50%">
+        <stop offset="0%" stop-color="${sp === "sakura" ? "#f9a8d4" : sp === "sunflower" ? "#fde047" : "#34d399"}" stop-opacity="${glowOp}"/>
+        <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="${gid}p" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${isBonsai ? "#475569" : "#c25e3e"}"/>
+        <stop offset="100%" stop-color="${isBonsai ? "#1e293b" : "#8b3a22"}"/>
+      </linearGradient>
+      <linearGradient id="${gid}g" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#22c55e"/><stop offset="100%" stop-color="#15803d"/>
+      </linearGradient>
+      <linearGradient id="${gid}w" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#0ea5e9" stop-opacity=".55"/><stop offset="100%" stop-color="#0369a1" stop-opacity=".8"/>
+      </linearGradient>
+    </defs>
+    <circle cx="110" cy="108" r="92" fill="url(#${gid}aura)"/>
+    ${sparkles}
+    ${body}
+    ${pot}
+  </svg>`;
+}
+
+// ───────── Timer Enhancements: ±5m Adjust + Post-Session Completion Hook ─────────
+let justDone = null;
+function adjustTime(deltaSec) {
+  const st = T.st;
+  const cur = T.left();
+  const next = clamp(Math.round(cur + deltaSec), 60, 180 * 60);
+  const diff = next - cur;
+  if (st.running) {
+    st.endAt = Date.now() + next * 1000;
+    st.total = Math.max(next, (st.total || T.dur(st.mode)) + diff);
+  } else {
+    st.remaining = next;
+    st.total = st.startedAt ? Math.max(next, (st.total || T.dur(st.mode)) + diff) : next;
+  }
+  T.persist();
+  T.tickNow();
+  syncFocusUI();
+}
+
+function applyPreset(f, s, l, techId) {
+  if (T.st.running && !confirm("Timer is running. Apply this preset and reset the current timer?")) return;
+  Object.assign(S.settings.pomo, { focus: f, short: s, long: l });
+  if (techId) { FS.tech = techId; saveFS(); }
+  persistSettings();
+  T.reset();
+  render.force = true;
+  render();
+  toast(`Preset set: ${f}m focus · ${s}m break`);
+}
+
+const _origComplete = T.complete;
+T.complete = function () {
+  const wasFocus = T.st.mode === "focus";
+  const mins = Math.max(1, Math.round((T.st.total || T.dur("focus")) / 60));
+  const sp = resolveSpecies(S.settings.pomo.species || "auto", mins);
+  const taskName = (T.task() && T.task().Name) || FS.intention || "Focus";
+  const beforeIds = new Set(rows("Pomodoro").map(r => r.ID));
+  const res = _origComplete.apply(this, arguments);
+  if (wasFocus) {
+    const newest = rows("Pomodoro").find(r => r.ID && !beforeIds.has(r.ID));
+    if (newest) { FS.plants[newest.ID] = sp; saveFS(); }
+    justDone = { mins, task: taskName, sp, id: newest ? newest.ID : uid(), at: Date.now() };
+    if (route() === "focus") { render.force = true; render(); }
+  }
+  return res;
+};
+
+// ───────── Focus Level, XP & Achievements ─────────
+function gardenMetrics(fs) {
+  const allFocus = rows("Pomodoro").filter(r => norm(r.Type) === "focus");
+  const totalSessions = allFocus.length;
+  const totalMin = allFocus.reduce((a, r) => a + (Number(r.Minutes) || 0), 0);
+  const maxSession = allFocus.reduce((a, r) => Math.max(a, Number(r.Minutes) || 0), 0);
+  const xp = totalMin * 2 + totalSessions * 10;
+  const level = Math.floor(Math.sqrt(xp / 60)) + 1;
+  const curLvlXp = Math.pow(level - 1, 2) * 60;
+  const nextLvlXp = Math.pow(level, 2) * 60;
+  const lvlPct = clamp(Math.round((xp - curLvlXp) / Math.max(1, nextLvlXp - curLvlXp) * 100), 0, 100);
+  const titles = ["Seedling", "Sprout", "Focused Mind", "Deep Scholar", "Flow Builder", "Botanist", "Master of Focus", "Grand Sage"];
+  const title = titles[Math.min(level - 1, titles.length - 1)];
+  const badges = [
+    { ic: "🌱", name: "First Seed", req: "1 session", on: totalSessions >= 1 },
+    { ic: "🌻", name: "Sun Grower", req: "5 sessions", on: totalSessions >= 5 },
+    { ic: "🌸", name: "Sakura Bloom", req: "15 sessions", on: totalSessions >= 15 },
+    { ic: "🔥", name: "3-Day Streak", req: "3d streak", on: fs.streak >= 3 },
+    { ic: "⚡", name: "7-Day Streak", req: "7d streak", on: fs.streak >= 7 },
+    { ic: "🪷", name: "Deep Flow", req: "60m+ session", on: maxSession >= 60 },
+    { ic: "🎯", name: "Daily Goal", req: "Hit goal", on: fs.todaySessions >= (S.settings.pomo.goal || 8) },
+    { ic: "🏆", name: "10h Club", req: "600+ mins", on: totalMin >= 600 }
+  ];
+  return { allFocus, totalSessions, totalMin, maxSession, xp, level, lvlPct, title, badges };
+}
+
+// ───────── Focus Settings Modal (uses existing #modal / #sheet) ─────────
+function openFocusSettings() {
+  const p = S.settings.pomo;
+  $("#sheet").innerHTML = `
+    <h2>⚙ Focus Studio Settings</h2>
+    <form id="fx2-sfrm">
+      <div class="fgrid">
+        <label class="f"><span>Focus (min)</span><input type="number" name="focus" value="${p.focus}" min="1" max="180" required></label>
+        <label class="f"><span>Short break (min)</span><input type="number" name="short" value="${p.short}" min="1" max="60" required></label>
+        <label class="f"><span>Long break (min)</span><input type="number" name="long" value="${p.long}" min="1" max="90" required></label>
+        <label class="f"><span>Long break every</span><input type="number" name="longEvery" value="${p.longEvery}" min="2" max="10" required></label>
+        <label class="f full"><span>Daily goal (sessions)</span><input type="number" name="goal" value="${p.goal}" min="1" max="30" required></label>
+      </div>
+      <label class="switch"><span>Auto-start breaks</span><input type="checkbox" name="autoBreak" ${p.autoBreak ? "checked" : ""}></label>
+      <label class="switch"><span>Auto-start next focus</span><input type="checkbox" name="autoFocus" ${p.autoFocus ? "checked" : ""}></label>
+      <label class="switch"><span>Telegram notice when focus finishes</span><input type="checkbox" name="notifyTg" ${p.notifyTg ? "checked" : ""}></label>
+      <label class="switch"><span>Completion chime</span><input type="checkbox" name="chime" ${p.chime ? "checked" : ""}></label>
+      <label class="switch"><span>Keep screen awake while running</span><input type="checkbox" name="wakeLock" ${p.wakeLock ? "checked" : ""}></label>
+      <div class="row wrap" style="margin-top:12px">
+        <span class="sp"></span>
+        <button type="button" class="btn" id="fx2-scan">Cancel</button>
+        <button class="btn pri">Save</button>
+      </div>
+    </form>`;
+  $("#modal").classList.add("on");
+  $("#fx2-scan").onclick = closeModal;
+  $("#fx2-sfrm").onsubmit = e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const num = (k, d, lo = 1) => Math.max(lo, Number(fd.get(k)) || d);
+    Object.assign(S.settings.pomo, {
+      focus: num("focus", 25), short: num("short", 5), long: num("long", 15),
+      longEvery: num("longEvery", 4, 2), goal: num("goal", 8),
+      autoBreak: fd.has("autoBreak"), autoFocus: fd.has("autoFocus"),
+      notifyTg: fd.has("notifyTg"), chime: fd.has("chime"), wakeLock: fd.has("wakeLock")
+    });
+    persistSettings();
+    if (!T.st.running) T.reset();
+    closeModal();
+    render.force = true;
+    render();
+    toast("Focus settings saved ✓");
+  };
+}
+
+// ───────── 3-Tier Pop-out / PiP Timer ─────────
+const PIP = {
+  docWin: null,
+  vid: null,
+  canvas: null,
+  floating: false,
+  lastPlantKey: "",
+  active() { return !!(this.docWin && !this.docWin.closed) || !!document.pictureInPictureElement || this.floating; },
+  async toggle() {
+    if (this.docWin && !this.docWin.closed) { this.docWin.close(); this.docWin = null; syncFocusUI(); return; }
+    if (document.pictureInPictureElement) { try { await document.exitPictureInPicture(); } catch { } syncFocusUI(); return; }
+    if (this.floating) { this.setFloat(false); return; }
+
+    // Tier 1: Document Picture-in-Picture (live interactive Timer + Plant)
+    if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === "function") {
+      try {
+        const w = await window.documentPictureInPicture.requestWindow({ width: 300, height: 340 });
+        this.docWin = w;
+        this.lastPlantKey = "";
+        w.document.title = "UniHelp Focus";
+        w.document.head.innerHTML = `<meta charset="utf-8"><style>
+          *{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+          html,body{margin:0;height:100%;color:#eaf0ff;overflow:hidden}
+          body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px;background:#090f20;transition:background .25s}
+          body[data-theme="botanical"]{background:radial-gradient(circle at top,#0e2d22,#06110d)}
+          body[data-theme="nordic"]{background:radial-gradient(circle at top,#0c293f,#050e17)}
+          body[data-theme="amber"]{background:radial-gradient(circle at top,#2b1c10,#0d0805)}
+          body[data-theme="mono"]{background:radial-gradient(circle at top,#1d212a,#0a0c10)}
+          .top{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:11.5px;color:#a8b3d0}
+          .pill{padding:2px 9px;border-radius:99px;background:rgba(255,255,255,.09);font-weight:700}
+          .pbox{width:138px;height:138px;display:none}
+          .pbox svg{width:100%;height:100%;display:block}
+          body.plant .pbox{display:block}
+          .time{font-size:52px;font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-.03em;line-height:1}
+          body.plant .time{font-size:28px;font-weight:700}
+          .stg{font-size:12px;color:#34d399;font-weight:700;display:none}
+          body.plant .stg{display:block}
+          .tsk{font-size:12px;color:#a8b3d0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+          .bar{width:100%;height:5px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+          .bar i{display:block;height:100%;background:linear-gradient(90deg,#ff7a59,#34d399);transition:width .25s linear}
+          .ctl{display:flex;gap:8px;margin-top:4px}
+          button{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;border-radius:10px;padding:7px 12px;font-size:13px;font-weight:700;cursor:pointer}
+          button:hover{background:rgba(255,255,255,.16)}
+          button.pri{background:linear-gradient(135deg,#ff7a59,#ff5f8a);border:0;min-width:68px}
+          body.plant button.pri{background:linear-gradient(135deg,#34d399,#14b8a6);color:#03261d}
+        </style>`;
+        w.document.body.innerHTML = `
+          <div class="top"><span class="pill" id="pmode">Focus</span><span id="peta"></span></div>
+          <div class="pbox" id="pplant"></div>
+          <div class="time" id="pclock">25:00</div>
+          <div class="stg" id="pstg"></div>
+          <div class="tsk" id="ptsk"></div>
+          <div class="bar"><i id="pbar" style="width:0%"></i></div>
+          <div class="ctl">
+            <button id="prst" title="Reset">↺</button>
+            <button class="pri" id="pplay">▶</button>
+            <button id="pskp" title="Skip">⏭</button>
+            <button id="pmst" title="Timer / Plant">🌱</button>
+          </div>`;
+        w.document.getElementById("pplay").onclick = () => { T.toggle(); syncFocusUI(); };
+        w.document.getElementById("prst").onclick = () => { safeReset(); };
+        w.document.getElementById("pskp").onclick = () => { T.skip(); syncFocusUI(); };
+        w.document.getElementById("pmst").onclick = () => {
+          S.settings.pomo.style = isPlantMode() ? "timer" : "plant";
+          persistSettings();
+          if (route() === "focus") { render.force = true; render(); }
+          syncFocusUI();
+        };
+        w.addEventListener("pagehide", () => { this.docWin = null; syncFocusUI(); });
+        this.updateDoc();
+        syncFocusUI();
+        return;
+      } catch { }
+    }
+
+    // Tier 2: Canvas -> Video Picture-in-Picture
+    if (document.pictureInPictureEnabled) {
+      try {
+        if (!this.canvas) {
+          this.canvas = document.createElement("canvas");
+          this.canvas.width = 420;
+          this.canvas.height = 240;
+        }
+        if (!this.vid) {
+          this.vid = document.createElement("video");
+          this.vid.muted = true;
+          this.vid.playsInline = true;
+          this.vid.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px";
+          document.body.appendChild(this.vid);
+          this.vid.addEventListener("leavepictureinpicture", () => syncFocusUI());
+        }
+        this.drawCanvas();
+        if (!this.vid.srcObject) this.vid.srcObject = this.canvas.captureStream(4);
+        await this.vid.play();
+        await this.vid.requestPictureInPicture();
+        syncFocusUI();
+        return;
+      } catch { }
+    }
+
+    // Tier 3: Draggable In-App Floating Widget
+    this.setFloat(true);
+  },
+
+  updateDoc() {
+    const w = this.docWin;
+    if (!w || w.closed) return;
+    const g = growthState(), doc = w.document, plant = isPlantMode();
+    doc.body.dataset.theme = curTheme();
+    doc.body.classList.toggle("plant", plant);
+    const clock = fmtClock(g.left);
+    doc.getElementById("pmode").textContent = MODE_LABEL[T.st.mode];
+    doc.getElementById("pclock").textContent = clock;
+    doc.getElementById("pplay").textContent = T.st.running ? "❚❚" : "▶";
+    doc.getElementById("pmst").textContent = plant ? "⏱" : "🌱";
+    doc.getElementById("pstg").textContent = g.stageName;
+    const t = T.task();
+    doc.getElementById("ptsk").textContent = t ? "🎯 " + t.Name : (FS.intention || "Deep focus");
+    doc.getElementById("pbar").style.width = (g.rawP * 100).toFixed(1) + "%";
+    doc.getElementById("peta").textContent = T.st.running ? "Ends " + fmtT(hm(new Date(T.st.endAt))) : "Paused";
+    if (plant) {
+      const pk = `${g.sp}|${g.isBreak}|${Math.round(g.p * 120)}`;
+      if (pk !== this.lastPlantKey) {
+        this.lastPlantKey = pk;
+        doc.getElementById("pplant").innerHTML = buildPlantSVG(g.sp, g.p, g.isBreak);
+      }
+    }
+  },
+
+  drawCanvas() {
+    if (!this.canvas) return;
+    const ctx = this.canvas.getContext("2d"), W = this.canvas.width, H = this.canvas.height;
+    const g = growthState(), plant = isPlantMode();
+    ctx.fillStyle = "#091020";
+    ctx.fillRect(0, 0, W, H);
+    const acc = T.st.mode !== "focus" ? "#22d3ee" : plant ? "#34d399" : "#ff7a59";
+    ctx.fillStyle = "#a8b3d0";
+    ctx.font = "600 18px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`${plant ? g.spObj.ic + " " + g.stageName : MODE_LABEL[T.st.mode]} ${T.st.running ? "●" : "❚❚"}`, W / 2, 42);
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "300 84px system-ui, sans-serif";
+    ctx.fillText(fmtClock(g.left), W / 2, 138);
+    const t = T.task();
+    const label = (t ? t.Name : FS.intention) || "UniHelp Focus";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "500 17px system-ui, sans-serif";
+    ctx.fillText(label.slice(0, 34), W / 2, 182);
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    ctx.fillRect(36, 206, W - 72, 10);
+    ctx.fillStyle = acc;
+    ctx.fillRect(36, 206, (W - 72) * g.rawP, 10);
+  },
+
+  ensureFloatEl() {
+    let el = $("#fx2-float");
+    if (el) return el;
+    el = document.createElement("div");
+    el.id = "fx2-float";
+    el.hidden = true;
+    el.innerHTML = `
+      <div class="fx2-fh" id="fx2-fdrag">
+        <span id="fx2-fmode">Focus</span><span class="sp"></span>
+        <button class="btn sm" id="fx2-fgo" title="Open Focus" style="padding:2px 6px">↗</button>
+        <button class="btn sm" id="fx2-fcls" title="Close" style="padding:2px 6px">✕</button>
+      </div>
+      <div class="fx2-fb">
+        <div class="fx2-fplant" id="fx2-fplant"></div>
+        <div class="fx2-ftime" id="fx2-ftime">25:00</div>
+        <div class="fx2-ftask" id="fx2-ftask"></div>
+        <div class="fx2-fctl">
+          <button class="btn sm" id="fx2-frst">↺</button>
+          <button class="btn sm pri" id="fx2-fplay">▶</button>
+          <button class="btn sm" id="fx2-fskp">⏭</button>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    $("#fx2-fcls", el).onclick = () => this.setFloat(false);
+    $("#fx2-fgo", el).onclick = () => { location.hash = "#focus"; };
+    $("#fx2-fplay", el).onclick = () => { T.toggle(); syncFocusUI(); };
+    $("#fx2-frst", el).onclick = () => safeReset();
+    $("#fx2-fskp", el).onclick = () => { T.skip(); syncFocusUI(); };
+    const hdr = $("#fx2-fdrag", el);
+    let dx = 0, dy = 0, drag = false;
+    hdr.onpointerdown = e => {
+      if (e.target.closest("button")) return;
+      drag = true; hdr.setPointerCapture(e.pointerId);
+      const r = el.getBoundingClientRect(); dx = e.clientX - r.left; dy = e.clientY - r.top;
+    };
+    hdr.onpointermove = e => {
+      if (!drag) return;
+      const x = clamp(e.clientX - dx, 8, window.innerWidth - el.offsetWidth - 8);
+      const y = clamp(e.clientY - dy, 8, window.innerHeight - el.offsetHeight - 8);
+      el.style.left = x + "px"; el.style.top = y + "px"; el.style.right = "auto"; el.style.bottom = "auto";
+    };
+    hdr.onpointerup = () => { drag = false; };
+    return el;
+  },
+
+  setFloat(on) {
+    const el = this.ensureFloatEl();
+    this.floating = !!on;
+    el.hidden = !this.floating;
+    if (this.floating) this.updateFloat();
+    syncFocusUI();
+  },
+
+  updateFloat() {
+    const el = $("#fx2-float");
+    if (!el || el.hidden) return;
+    const g = growthState(), plant = isPlantMode();
+    el.dataset.theme = curTheme();
+    el.classList.toggle("is-plant", plant);
+    $("#fx2-fmode", el).textContent = `${plant ? g.spObj.ic + " " : ""}${MODE_LABEL[T.st.mode]}`;
+    $("#fx2-ftime", el).textContent = fmtClock(g.left);
+    $("#fx2-fplay", el).textContent = T.st.running ? "❚❚" : "▶";
+    const t = T.task();
+    $("#fx2-ftask", el).textContent = t ? "🎯 " + t.Name : (FS.intention || g.stageName);
+    if (plant) {
+      const pk = `${g.sp}|${g.isBreak}|${Math.round(g.p * 100)}`;
+      if (el.dataset.pk !== pk) {
+        el.dataset.pk = pk;
+        $("#fx2-fplant", el).innerHTML = buildPlantSVG(g.sp, g.p, g.isBreak);
+      }
+    }
+  }
+};
+
+// Route legacy `P` keyboard shortcut in unihelp.js to the new 3-tier Pop-out
+window.UniPip = { toggle: () => PIP.toggle(), draw: () => PIP.drawCanvas() };
+
+function safeReset() {
+  const g = growthState();
+  if (isPlantMode() && T.st.mode === "focus" && g.rawP > 0.04 && (g.total - g.left) >= 60) {
+    if (!confirm("Resetting now will wither your growing sprout. Reset anyway?")) return;
+  }
+  T.reset();
+  syncFocusUI();
+}
+
+// ───────── Zen Mode Plant Injection ─────────
+function ensureZenPlant() {
+  const z = $("#zen");
+  if (!z) return;
+  z.classList.add("fx2-zen");
+  if (!$("#fx2-zen-plant", z)) {
+    const wrap = document.createElement("div");
+    wrap.id = "fx2-zen-plant";
+    const stg = document.createElement("div");
+    stg.id = "fx2-zen-stage";
+    const zt = $("#zentime", z);
+    if (zt) {
+      z.insertBefore(wrap, zt);
+      z.insertBefore(stg, zt);
+    }
+  }
+}
+
+// ───────── Live 250ms UI Synchronizer (zero page re-renders, zero plant flicker) ─────────
+let lastMainPlantKey = "", lastZenPlantKey = "";
+function syncFocusUI() {
+  const g = growthState(), plant = isPlantMode(), theme = curTheme(), st = T.st;
+  const clock = fmtClock(g.left);
+  const pct = Math.round(g.rawP * 100);
+
+  const root = $("#fx2-root");
+  if (root) {
+    root.dataset.theme = theme;
+    root.classList.toggle("hideclock", !!S.settings.pomo.hidePlantClock);
+    const card = $("#fx2-card", root);
+    if (card) {
+      card.classList.toggle("brk", st.mode !== "focus");
+      card.classList.toggle("run", !!st.running);
+      card.classList.toggle("fx2-plant", plant);
+    }
+    const ring = $("#ringprog", root);
+    if (ring) {
+      const C = 2 * Math.PI * 140;
+      ring.style.strokeDashoffset = (C * (g.left / g.total)).toFixed(2);
+    }
+    const clk = $("#tclock", root); if (clk) clk.textContent = clock;
+    const pclk = $("#fx2-pclock", root); if (pclk) pclk.textContent = clock;
+    const play = $("#tplay", root); if (play) play.textContent = st.running ? "❚❚" : "▶";
+    const pctEl = $("#fx2-pct", root); if (pctEl) pctEl.textContent = st.mode === "focus" ? `${pct}% complete` : "Break time";
+    const stgEl = $("#fx2-stage", root); if (stgEl) stgEl.textContent = `${g.spObj.ic} ${g.stageName}${!g.isBreak && pct > 0 ? ` · ${pct}%` : ""}`;
+    const etaEl = $("#fx2-eta", root);
+    if (etaEl) {
+      const endMs = st.running ? st.endAt : (Date.now() + g.left * 1000);
+      etaEl.textContent = st.running ? `Finishes ${fmtT(hm(new Date(endMs)))}` : `Est. end ${fmtT(hm(new Date(endMs)))}`;
+    }
+    const pipBtn = $("#tpip", root);
+    if (pipBtn) {
+      const on = PIP.active();
+      pipBtn.classList.toggle("fx2-pip-on", on);
+      pipBtn.textContent = on ? "🪟 Pop-out On" : "🪟 Pop-out";
+    }
+    if (plant) {
+      const pk = `${g.sp}|${g.isBreak}|${Math.round(g.p * 200)}`;
+      const pWrap = $("#fx2-plantwrap", root);
+      if (pWrap && pk !== lastMainPlantKey) {
+        lastMainPlantKey = pk;
+        pWrap.innerHTML = buildPlantSVG(g.sp, g.p, g.isBreak);
+      }
+    }
+    const bph = $("#fx2-bphase", root);
+    if (bph) {
+      const s16 = Math.floor((Date.now() / 1000) % 16);
+      const phases = ["Inhale slowly… (4s)", "Hold gently… (4s)", "Exhale smoothly… (4s)", "Rest empty… (4s)"];
+      bph.textContent = phases[Math.floor(s16 / 4)];
+    }
+  }
+
+  const z = $("#zen");
+  if (z && z.classList.contains("on")) {
+    ensureZenPlant();
+    z.dataset.theme = theme;
+    z.classList.toggle("is-plant", plant);
+    z.classList.toggle("hideclock", !!S.settings.pomo.hidePlantClock);
+    const zp = $("#fx2-zen-plant", z), zs = $("#fx2-zen-stage", z);
+    if (zs) zs.textContent = `${g.spObj.ic} ${g.stageName}`;
+    if (plant && zp) {
+      const zpk = `${g.sp}|${g.isBreak}|${Math.round(g.p * 200)}`;
+      if (zpk !== lastZenPlantKey) {
+        lastZenPlantKey = zpk;
+        zp.innerHTML = buildPlantSVG(g.sp, g.p, g.isBreak);
+      }
+    }
+  }
+
+  if (PIP.docWin && !PIP.docWin.closed) PIP.updateDoc();
+  if (document.pictureInPictureElement) PIP.drawCanvas();
+  if (PIP.floating) PIP.updateFloat();
+}
+setInterval(() => {
+  if (route() === "focus" || ($("#zen") && $("#zen").classList.contains("on")) || PIP.active()) {
+    syncFocusUI();
+  }
+}, 250);
+
+// Protect active text inputs on #focus from background sync re-renders
+const _prevRender = render;
+render = function () {
+  if (route() === "focus" && !render.force) {
+    const ae = document.activeElement;
+    if (ae && ae.closest && ae.closest("#fx2-root input, #fx2-root textarea")) {
+      updSync(); updMini();
+      return;
+    }
+  }
+  return _prevRender.apply(this, arguments);
+};
+render.force = !!_prevRender.force;
+
+// ───────── Workspace Tab Renderers (Zero Duplicates) ─────────
+function renderQueuePane(pend, st) {
+  const now = new Date();
+  const curTech = TECHNIQUES.find(t => t.id === FS.tech) || TECHNIQUES[0];
+  return `
+    <div>
+      <div class="fx2-sec-h">
+        <span>🎯 Focus Queue (${pend.length})</span>
+        <button type="button" class="btn sm pri" id="tadd">＋ New task</button>
+      </div>
+      ${pend.length ? `<div class="fx2-qlist" style="margin-top:8px">${pend.slice(0, 8).map(({ r, k }) => {
+        const on = r.ID === st.taskId;
+        const n = k ? dayDiff(now, k.date) : null;
+        return `<div class="fx2-qitem ${on ? "on" : ""}" data-pick="${esc(r.ID)}">
+          <span class="em">${typeEmoji(r.Type)}</span>
+          <div class="bd">
+            <div class="tt">${esc(r.Name || r.Type)}</div>
+            <div class="mt">${k ? esc(rel(n)) : "No date"}${r.Subject ? " · " + esc(subjName(r.Subject)) : ""}</div>
+          </div>
+          <div class="acts">
+            <button type="button" class="btn sm" data-done="${esc(r.ID)}" title="Mark done">✓</button>
+          </div>
+        </div>`;
+      }).join("")}</div>` : `<div class="empty2"><div class="eic">🎉</div><b>No pending tasks</b><span>Add a task or type an intention on the left.</span></div>`}
+    </div>
+    <div style="border-top:1px solid var(--f-line);padding-top:12px">
+      <div class="fx2-sec-h"><span>📐 Study Techniques</span><span class="tiny">1-tap timer setup</span></div>
+      <div class="fx2-techs" style="margin-top:8px">
+        ${TECHNIQUES.map(t => `<button type="button" class="fx2-tech ${FS.tech === t.id ? "on" : ""}" data-tech="${t.id}">
+          <b>${t.name}</b><span>${t.f}m focus · ${t.s}m / ${t.l}m break</span></button>`).join("")}
+      </div>
+      <div class="tiny" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--f-bg2);border:1px solid var(--f-line)">
+        💡 ${esc(curTech.tip)}
+      </div>
+    </div>`;
+}
+
+function renderGardenPane(fs, gm) {
+  const pots = fs.todayList.map(r => {
+    const sp = speciesForRow(r);
+    const tip = `${sp.name} · ${r.Minutes}m · ${fmtT(r["Start Time"])}${r["Task Name"] ? " · " + r["Task Name"] : ""}`;
+    return `<div class="fx2-pot" title="${esc(tip)}"><span>${sp.ic}</span><small>${esc(r.Minutes)}m</small></div>`;
+  }).join("");
+  return `
+    <div>
+      <div class="fx2-sec-h"><span>🌿 Today's Living Terrarium</span><span class="tiny">${fs.todayList.length} plant${fs.todayList.length === 1 ? "" : "s"} grown</span></div>
+      <div style="margin-top:8px">
+        ${pots ? `<div class="fx2-terrarium">${pots}</div>` : `<div class="empty2" style="padding:18px 8px"><div class="eic">🌱</div><b>Terrarium is empty today</b><span>Switch to Grow Plant mode and complete a session to plant your first bloom.</span></div>`}
+      </div>
+    </div>
+    <div class="fx2-kpis">
+      <div class="fx2-kpi"><b>${gm.totalSessions}</b><small>All-time plants</small></div>
+      <div class="fx2-kpi"><b>${(gm.totalMin / 60).toFixed(1)}h</b><small>Lifetime focus</small></div>
+      <div class="fx2-kpi"><b>${gm.maxSession}m</b><small>Longest bloom</small></div>
+    </div>
+    <div>
+      <div class="fx2-sec-h"><span>🏅 Milestones & Badges</span><span class="tiny">${gm.badges.filter(b => b.on).length}/${gm.badges.length} unlocked</span></div>
+      <div class="fx2-badges" style="margin-top:8px">
+        ${gm.badges.map(b => `<div class="fx2-badge ${b.on ? "" : "off"}" title="${esc(b.name)} — ${esc(b.req)}">
+          <span>${b.ic}</span><b>${esc(b.name)}</b><small>${esc(b.req)}</small></div>`).join("")}
+      </div>
+    </div>`;
+}
+
+function renderInsightsPane(fs, p) {
+  const goalMin = (p.goal || 8) * (p.focus || 25);
+  const chartItems = fs.last7.map((x, i) => ({
+    l: DAYS[x.d.getDay()].slice(0, 2),
+    v: x.min,
+    c: i === 6 ? "var(--f-acc)" : "rgba(140,160,230,.55)"
+  }));
+  const subEntries = Object.entries(fs.bySubj).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const maxSub = subEntries.length ? subEntries[0][1] : 1;
+  return `
+    <div>
+      <div class="fx2-sec-h"><span>📈 Last 7 Days</span><span class="tiny">${(fs.weekMin / 60).toFixed(1)} h total · goal ${goalMin}m/d</span></div>
+      <div style="margin-top:6px">${bars(chartItems, { h: 136, slot: 42, bw: 24, ref: goalMin, fmt: v => v ? v + "m" : "" })}</div>
+    </div>
+    ${subEntries.length ? `<div style="border-top:1px solid var(--f-line);padding-top:12px">
+      <div class="fx2-sec-h"><span>📚 Focus by Subject (7d)</span></div>
+      <div class="fx2-subbars" style="margin-top:8px">
+        ${subEntries.map(([name, min]) => `<div class="fx2-srow">
+          <span title="${esc(name)}">${esc(name)}</span>
+          <div class="bar"><i style="width:${(min / maxSub * 100).toFixed(0)}%;background:var(--f-acc)"></i></div>
+          <b>${min}m</b>
+        </div>`).join("")}
+      </div>
+    </div>` : ""}
+    <div style="border-top:1px solid var(--f-line);padding-top:12px">
+      <div class="fx2-sec-h"><span>🕘 Today's Sessions (${fs.todayList.length})</span></div>
+      <div style="margin-top:6px">
+        ${fs.todayList.length ? fs.todayList.map(r => {
+          const sp = speciesForRow(r);
+          return `<div class="item"><div class="em">${sp.ic}</div><div class="bd">
+            <div class="tt">${esc(r["Task Name"] || "Focus Session")}</div>
+            <div class="mt">${esc(fmtT(r["Start Time"]))} · ${esc(r.Minutes)} min${r.Subject ? " · " + esc(subjName(r.Subject)) : ""}</div>
+          </div></div>`;
+        }).join("") : `<div class="empty">No completed sessions today yet</div>`}
+      </div>
+    </div>`;
+}
+
+function renderReflectPane() {
+  const today = todayStr();
+  const todayDist = FS.distractions.filter(x => x.d === today);
+  const counts = {};
+  todayDist.forEach(x => { counts[x.k] = (counts[x.k] || 0) + 1; });
+  const topD = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const maxD = topD.length ? topD[0][1] : 1;
+  const refs = FS.reflections.slice(0, 6);
+  return `
+    <div>
+      <div class="fx2-sec-h">
+        <span>🚧 Distraction Catcher (${todayDist.length} today)</span>
+        ${todayDist.length ? `<button type="button" class="btn sm" id="fx2-dclr">Clear</button>` : `<span class="tiny">Tap when distracted</span>`}
+      </div>
+      <div class="fx2-dgrid" style="margin-top:8px">
+        ${DISTRACTIONS.map(d => `<button type="button" class="fx2-dbtn" data-dist="${esc(d.k)}"><span>${d.ic}</span>${esc(d.k)}${counts[d.k] ? ` (${counts[d.k]})` : ""}</button>`).join("")}
+      </div>
+      ${topD.length ? `<div class="fx2-subbars" style="margin-top:10px">${topD.map(([k, n]) => `<div class="fx2-srow">
+        <span>${esc(k)}</span><div class="bar"><i style="width:${(n / maxD * 100).toFixed(0)}%;background:var(--warn)"></i></div><b>${n}</b>
+      </div>`).join("")}</div>` : ""}
+    </div>
+    <div style="border-top:1px solid var(--f-line);padding-top:12px">
+      <div class="fx2-sec-h"><span>📝 Quick Focus Reflection</span></div>
+      <form id="fx2-rfrm" class="row" style="margin-top:8px;gap:6px">
+        <input type="text" id="fx2-rtxt" maxlength="160" placeholder="What helped or broke your focus?" style="flex:1">
+        <button class="btn sm pri" type="submit">Save</button>
+      </form>
+      <div class="fx2-reflog" style="margin-top:10px">
+        ${refs.length ? refs.map(r => `<div class="fx2-refitem">
+          <div class="row"><span class="sp"><b>${r.rate ? "★".repeat(r.rate) + "☆".repeat(5 - r.rate) : "📝 Note"}</b>${r.task ? " · " + esc(r.task) : ""}</span><span class="tiny">${esc(r.time || r.d || "")}</span></div>
+          ${r.note ? `<div class="muted small" style="margin-top:3px">${esc(r.note)}</div>` : ""}
+        </div>`).join("") : `<div class="tiny" style="text-align:center;padding:8px 0">Your post-session notes & ratings appear here.</div>`}
+      </div>
+    </div>`;
+}
+
+// ───────── Main Focus View ─────────
+VIEWS.focus = () => {
+  const st = T.st, p = S.settings.pomo, fs = focusStats(), gm = gardenMetrics(fs), g = growthState();
+  const theme = curTheme(), plant = isPlantMode(), t = T.task();
+  const C = 2 * Math.PI * 140;
+  const pend = rows("Main Table").filter(r => r.ID && !isDone(r.Status))
+    .map(r => ({ r, k: mainKey(r) }))
+    .sort((a, b) => (a.k ? a.k.date : 9e15) - (b.k ? b.k.date : 9e15))
+    .slice(0, 14);
+  const tab = ["queue", "garden", "insights", "reflect"].includes(FS.tab) ? FS.tab : "queue";
+  const curSp = S.settings.pomo.species || "auto";
+  const cycleFilled = st.mode === "long" ? p.longEvery : (st.cycle % p.longEvery);
+  const subLabel = t ? "🎯 " + t.Name : (FS.intention ? "✦ " + FS.intention : MODE_LABEL[st.mode]);
+  lastMainPlantKey = "";
+
+  const paneHTML = tab === "queue" ? renderQueuePane(pend, st)
+    : tab === "garden" ? renderGardenPane(fs, gm)
+    : tab === "insights" ? renderInsightsPane(fs, p)
+    : renderReflectPane();
+
+  return `<div id="fx2-root" data-theme="${esc(theme)}" class="${p.hidePlantClock ? "hideclock" : ""}">
+    <!-- Top Studio Bar: Presets + Themes -->
+    <div class="card fx2-cmd">
+      <div class="fx2-presets">
+        <span class="fx2-lbl">Preset</span>
+        ${PRESETS.map(pr => `<button type="button" class="fx2-pre ${p.focus === pr.focus && p.short === pr.short ? "on" : ""}" data-pre="${pr.id}">${pr.label}</button>`).join("")}
+        <button type="button" class="fx2-pre" id="fx2-cfg" title="Custom durations & options">⚙ Custom</button>
+      </div>
+      <div class="fx2-themes">
+        <span class="fx2-lbl">Theme</span>
+        ${THEMES.map(th => `<button type="button" class="fx2-th ${theme === th.id ? "on" : ""}" data-theme="${th.id}"><i style="background:${th.dot}"></i>${th.name}</button>`).join("")}
+      </div>
+    </div>
+
+    <div class="fx2-grid">
+      <!-- Column 1: Sticky Focus Stage -->
+      <div class="fx2-col fx2-stagecol">
+        <section class="card ${st.mode !== "focus" ? "brk" : ""} ${st.running ? "run" : ""} ${plant ? "fx2-plant" : ""}" id="fx2-card">
+          <div class="fx2-stagehead">
+            <div class="fx2-seg modes-seg" role="tablist">
+              ${["focus", "short", "long"].map(m => `<button type="button" data-mode="${m}" class="${st.mode === m ? "on" : ""}">${MODE_LABEL[m]}</button>`).join("")}
+            </div>
+            <div class="fx2-seg style-seg" role="group" aria-label="Display mode">
+              <button type="button" data-style="timer" class="${!plant ? "on" : ""}">⏱ Timer</button>
+              <button type="button" data-style="plant" class="${plant ? "on" : ""}">🌱 Grow Plant</button>
+            </div>
+          </div>
+
+          <!-- Species Selector (Plant Mode Only) -->
+          <div class="fx2-spbar">
+            ${SPECIES.map(sp => `<button type="button" class="fx2-sp ${curSp === sp.id ? "on" : ""}" data-sp="${sp.id}" title="${esc(sp.name)}">${sp.ic} <span>${esc(sp.name)}</span></button>`).join("")}
+            <button type="button" class="fx2-sp ghost" id="fx2-hc" title="Show/hide clock in Plant mode">${p.hidePlantClock ? "🙈 Clock off" : "👁 Clock"}</button>
+          </div>
+
+          <!-- Dial (Ring + Timer OR Botanical Dome) -->
+          <div class="fx2-dial">
+            <svg class="fx2-ringsvg" viewBox="0 0 300 300" aria-hidden="true">
+              <circle class="trk" cx="150" cy="150" r="140" fill="none" stroke-width="10"/>
+              <circle id="ringprog" class="prog" cx="150" cy="150" r="140" fill="none" stroke-width="10" stroke-dasharray="${C}" stroke-dashoffset="${(C * (g.left / g.total)).toFixed(2)}"/>
+            </svg>
+            <div class="fx2-center">
+              <div class="fx2-clock" id="tclock">${fmtClock(g.left)}</div>
+              <div class="fx2-sub" id="tsub">${esc(subLabel)}</div>
+              <div class="fx2-pct" id="fx2-pct">${st.mode === "focus" ? Math.round(g.rawP * 100) + "% complete" : "Break time"}</div>
+            </div>
+            <div class="fx2-dome">
+              <div class="fx2-plantwrap" id="fx2-plantwrap">${plant ? buildPlantSVG(g.sp, g.p, g.isBreak) : ""}</div>
+            </div>
+          </div>
+
+          <!-- Live Stage, Compact Plant Clock & End-Time ETA -->
+          <div class="fx2-metarow">
+            <span class="fx2-stagepill" id="fx2-stage">${g.spObj.ic} ${esc(g.stageName)}</span>
+            <span class="fx2-pclock" id="fx2-pclock">${fmtClock(g.left)}</span>
+            <span class="fx2-eta" id="fx2-eta"></span>
+          </div>
+
+          <!-- Transport Controls -->
+          <div class="fx2-ctl">
+            <button type="button" class="btn fx2-step" id="fx2-m5" title="Subtract 5 minutes">-5m</button>
+            <button type="button" class="btn ic" id="treset" title="Reset">↺</button>
+            <button type="button" class="fx2-play" id="tplay" title="Start / Pause">${st.running ? "❚❚" : "▶"}</button>
+            <button type="button" class="btn ic" id="tskip" title="Skip to next phase">⏭</button>
+            <button type="button" class="btn fx2-step" id="fx2-p5" title="Add 5 minutes">+5m</button>
+          </div>
+
+          <!-- Cycle Dots -->
+          <div class="fx2-cycles" title="Sessions before long break">
+            ${Array.from({ length: p.longEvery }, (_, i) => `<i class="${i < cycleFilled ? "f" : ""}"></i>`).join("")}
+            <span>Cycle ${Math.min(cycleFilled + (st.mode === "focus" ? 1 : 0), p.longEvery)} of ${p.longEvery}</span>
+          </div>
+
+          <!-- Session Task / Intention -->
+          <div class="fx2-focusbox">
+            <div class="fx2-taskrow">
+              <select id="tlink" aria-label="Link a task">
+                <option value="">🎯 Link a pending task (optional)</option>
+                ${pend.map(({ r }) => `<option value="${esc(r.ID)}" ${r.ID === st.taskId ? "selected" : ""}>${typeEmoji(r.Type)} ${esc(r.Name)}</option>`).join("")}
+              </select>
+              ${t ? `<button type="button" class="btn sm ok" id="fx2-tdone" title="Mark linked task done">✓ Done</button>` : ""}
+            </div>
+            <input type="text" id="fx2-intent" maxlength="100" placeholder="✦ Session intention (e.g., Finish Q3 & Q4 derivations…)" value="${esc(FS.intention || "")}">
+          </div>
+
+          ${justDone ? `<div class="fx2-celebrate">
+            <div class="fx2-cel-top">
+              <b>${(SPECIES_MAP[justDone.sp] || SPECIES_MAP.sunflower).ic} ${justDone.mins}m bloom grown! Rate your focus:</b>
+              <button type="button" class="btn sm" id="fx2-celx" style="padding:2px 7px">✕</button>
+            </div>
+            <div class="fx2-stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-rate="${n}" title="${n}/5">${["😵", "😕", "🙂", "😊", "🔥"][n - 1]}</button>`).join("")}</div>
+          </div>` : ""}
+
+          <!-- Utilities: Ambient Sound, Pop-out PiP & Zen -->
+          <div class="fx2-utils">
+            <select id="amb" aria-label="Ambient sound">
+              ${Object.entries(AMB.types).map(([k, v]) => `<option value="${k}" ${p.ambient === k ? "selected" : ""}>${k === "off" ? "🔇 Sound: Off" : v}</option>`).join("")}
+            </select>
+            <input type="range" id="vol" min="0" max="1" step="0.05" value="${p.volume}" title="Ambient volume">
+            <button type="button" class="btn sm ${PIP.active() ? "fx2-pip-on" : ""}" id="tpip" title="Pop-out floating timer (P)">🪟 Pop-out</button>
+            <button type="button" class="btn sm" id="tzen" title="Fullscreen Zen mode (F)">⛶ Zen</button>
+          </div>
+        </section>
+
+        ${st.mode !== "focus" ? `<section class="card fx2-breakcard">
+          <h3>🌬 Break Lab · Box Breathing</h3>
+          <div class="fx2-breathrow">
+            <div class="fx2-orb" aria-hidden="true"></div>
+            <div class="sp">
+              <div class="fx2-bphase" id="fx2-bphase">Inhale slowly… (4s)</div>
+              <div class="tiny" style="margin-top:2px">Follow the pulsing orb to reset your nervous system before the next sprint.</div>
+              <div class="fx2-bideas"><span>💧 Drink water</span><span>👀 Look 20ft away</span><span>🧍 Stand & stretch</span><span>📵 Phone away</span></div>
+            </div>
+          </div>
+        </section>` : ""}
+      </div>
+
+      <!-- Column 2: Pulse KPI + Unified Tabbed Workspace -->
+      <div class="fx2-col">
+        <section class="card fx2-pulse">
+          <div class="fx2-kpis">
+            <div class="fx2-kpi"><b>${fs.todaySessions}<span>/${p.goal}</span></b><small>Today's sessions</small></div>
+            <div class="fx2-kpi"><b>${fs.todayMin}<span>m</span></b><small>Focus minutes</small></div>
+            <div class="fx2-kpi"><b>🔥${fs.streak}</b><small>Day streak</small></div>
+          </div>
+          <div class="fx2-lvlbar">
+            <span class="pill acc">Lv.${gm.level} · ${esc(gm.title)}</span>
+            <div class="bar" title="Daily goal: ${Math.min(100, Math.round(fs.todaySessions / p.goal * 100))}%"><i style="width:${Math.min(100, fs.todaySessions / p.goal * 100)}%"></i></div>
+            <span class="tiny">${gm.xp} XP</span>
+          </div>
+        </section>
+
+        <section class="card fx2-ws">
+          <div class="fx2-tabs" role="tablist">
+            <button type="button" data-ftab="queue" class="${tab === "queue" ? "on" : ""}">🎯 Queue</button>
+            <button type="button" data-ftab="garden" class="${tab === "garden" ? "on" : ""}">🌿 Garden</button>
+            <button type="button" data-ftab="insights" class="${tab === "insights" ? "on" : ""}">📊 Insights</button>
+            <button type="button" data-ftab="reflect" class="${tab === "reflect" ? "on" : ""}">🧠 Reflect</button>
+          </div>
+          <div class="fx2-pane">${paneHTML}</div>
+        </section>
+      </div>
+    </div>
+  </div>`;
+};
+
+// ───────── Bind Focus Page Events ─────────
+BIND.focus = () => {
+  bindItemActions();
+  const root = $("#fx2-root");
+  if (!root) return;
+
+  $$("[data-pre]", root).forEach(b => b.onclick = () => {
+    const pr = PRESETS.find(x => x.id === b.dataset.pre);
+    if (pr) applyPreset(pr.focus, pr.short, pr.long, pr.id);
+  });
+  $("#fx2-cfg", root).onclick = openFocusSettings;
+
+  $$("[data-theme]", root).forEach(b => b.onclick = () => {
+    S.settings.pomo.theme = b.dataset.theme;
+    persistSettings();
+    $$("[data-theme]", root).forEach(x => x.classList.toggle("on", x === b));
+    syncFocusUI();
+  });
+
+  $$("[data-mode]", root).forEach(b => b.onclick = () => {
+    if (T.st.running && !confirm("Timer is running. Switch mode?")) return;
+    T.setMode(b.dataset.mode);
+    render.force = true; render();
+  });
+  $$("[data-style]", root).forEach(b => b.onclick = () => {
+    S.settings.pomo.style = b.dataset.style;
+    persistSettings();
+    lastMainPlantKey = "";
+    render.force = true; render();
+  });
+
+  $$("[data-sp]", root).forEach(b => b.onclick = () => {
+    S.settings.pomo.species = b.dataset.sp;
+    persistSettings();
+    lastMainPlantKey = "";
+    $$("[data-sp]", root).forEach(x => x.classList.toggle("on", x === b));
+    syncFocusUI();
+  });
+  $("#fx2-hc", root).onclick = () => {
+    S.settings.pomo.hidePlantClock = !S.settings.pomo.hidePlantClock;
+    persistSettings();
+    render.force = true; render();
+  };
+
+  $("#tplay", root).onclick = () => { T.toggle(); syncFocusUI(); };
+  $("#treset", root).onclick = safeReset;
+  $("#tskip", root).onclick = () => { T.skip(); };
+  $("#fx2-m5", root).onclick = () => adjustTime(-300);
+  $("#fx2-p5", root).onclick = () => adjustTime(300);
+
+  $("#tlink", root).onchange = e => { T.linkTask(e.target.value); render.force = true; render(); };
+  const tdone = $("#fx2-tdone", root);
+  if (tdone) tdone.onclick = () => { const id = T.st.taskId; if (!id) return; markDone(id); T.linkTask(""); render.force = true; render(); };
+  const intent = $("#fx2-intent", root);
+  if (intent) intent.oninput = e => {
+    FS.intention = e.target.value;
+    saveFS();
+    const sub = $("#tsub", root);
+    if (sub && !T.task()) sub.textContent = FS.intention ? "✦ " + FS.intention : MODE_LABEL[T.st.mode];
+  };
+
+  const celx = $("#fx2-celx", root);
+  if (celx) celx.onclick = () => { justDone = null; render.force = true; render(); };
+  $$("[data-rate]", root).forEach(b => b.onclick = () => {
+    FS.reflections.unshift({ d: todayStr(), time: fmtT(hm(new Date())), rate: Number(b.dataset.rate), task: justDone ? justDone.task : "", note: "" });
+    FS.reflections = FS.reflections.slice(0, 60);
+    saveFS();
+    justDone = null;
+    toast("Focus rating saved ✓");
+    render.force = true; render();
+  });
+
+  $("#amb", root).onchange = e => AMB.set(e.target.value);
+  $("#vol", root).oninput = e => AMB.vol(Number(e.target.value));
+  $("#tpip", root).onclick = () => PIP.toggle();
+  $("#tzen", root).onclick = () => { ensureZenPlant(); zen(true); syncFocusUI(); };
+
+  $$("[data-ftab]", root).forEach(b => b.onclick = () => {
+    FS.tab = b.dataset.ftab;
+    saveFS();
+    render.force = true; render();
+  });
+
+  const tadd = $("#tadd", root);
+  if (tadd) tadd.onclick = () => openTaskForm();
+  $$("[data-pick]", root).forEach(b => b.onclick = e => {
+    if (e.target.closest("button")) return;
+    T.linkTask(T.st.taskId === b.dataset.pick ? "" : b.dataset.pick);
+    render.force = true; render();
+  });
+  $$("[data-tech]", root).forEach(b => b.onclick = () => {
+    const tk = TECHNIQUES.find(x => x.id === b.dataset.tech);
+    if (tk) applyPreset(tk.f, tk.s, tk.l, tk.id);
+  });
+
+  $$("[data-dist]", root).forEach(b => b.onclick = () => {
+    FS.distractions.push({ ts: Date.now(), d: todayStr(), k: b.dataset.dist });
+    FS.distractions = FS.distractions.slice(-300);
+    saveFS();
+    toast(`Logged distraction: ${b.dataset.dist}`);
+    render.force = true; render();
+  });
+  const dclr = $("#fx2-dclr", root);
+  if (dclr) dclr.onclick = () => {
+    const today = todayStr();
+    FS.distractions = FS.distractions.filter(x => x.d !== today);
+    saveFS();
+    render.force = true; render();
+  };
+  const rfrm = $("#fx2-rfrm", root);
+  if (rfrm) rfrm.onsubmit = e => {
+    e.preventDefault();
+    const inp = $("#fx2-rtxt", root), txt = (inp && inp.value || "").trim();
+    if (!txt) return;
+    FS.reflections.unshift({ d: todayStr(), time: fmtT(hm(new Date())), rate: 0, task: (T.task() && T.task().Name) || "", note: txt });
+    FS.reflections = FS.reflections.slice(0, 60);
+    saveFS();
+    toast("Reflection saved ✓");
+    render.force = true; render();
+  };
+
+  syncFocusUI();
+};
+
+if (route() === "focus") { render.force = true; render(); }
+})();
+;
+
+/* ═════════════════ attendance-studio.js ═════════════════ */
+/* ══════════════════════════════════════════════════════════════════════════════
+   UniHelp v12.0 — Unified Attendance Studio (Mark + Analysis + Skip Simulator)
+   Loads after focus.js and right before modern.js so modern.js automatically
+   wraps #attendance inside the Insights Hub tab bar.
+   Touches ZERO sheets, sync, Telegram, or other pages.
+   ══════════════════════════════════════════════════════════════════════════════ */
+(() => {
+"use strict";
+
+const PREF_KEY = "uh_att_studio_v12";
+const DEFAULT_PREFS = {
+  target: 80,        // 75 | 80 | 85 | 90
+  view: "all",       // all (Combined) | mark | analysis
+  typeFilter: "all", // all | L | P
+  riskFilter: "all", // all | risk | safe
+  sortBy: "risk",    // risk | high | name | total
+  showAllDate: false,
+  recStatus: "all",
+  recType: "all",
+  recSubj: "",
+  recQ: "",
+  recLimit: 15
+};
+const AP = Object.assign({}, DEFAULT_PREFS, load(PREF_KEY, {}) || {});
+const saveAP = () => save(PREF_KEY, AP);
+
+// Ephemeral UI state (date selection & What-If simulator values)
+const ST = {
+  date: todayStr(),
+  sim: {} // key -> { a: 0, m: 0 }
+};
+
+// ── Self-contained domain helpers (matching existing system formulas & columns) ──
+const KL = { L: "Lecture", P: "Practical" };
+const KE = { L: "📘", P: "🔬" };
+const kindOf = r => /pract|lab/i.test(String((r && r.Type) || "")) ? "P" : "L";
+const sameCode = (a, b) => String(a || "").trim().toUpperCase() === String(b || "").trim().toUpperCase();
+const isAtt = s => { const n = norm(s); return (n.includes("attend") && !n.includes("not")) || n.includes("present"); };
+const isCanc = s => norm(s).includes("cancel");
+const typePill = k => `<span class="pill ${k === "P" ? "warn" : "acc"}">${KE[k]} ${KL[k]}</span>`;
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const numVal = (v, d) => { const n = Number(v); return Number.isFinite(n) && String(v ?? "").trim() !== "" ? n : d; };
+
+const hasPractical = code => ["Timetable", "ExtraLec", "Attendance"].some(sh =>
+  rows(sh).some(r => sameCode(r["Subject Code"], code) && kindOf(r) === "P")
+);
+const matsCount = code => code
+  ? rows("Study_Materials").filter(r => r.Material_ID && sameCode(r.Subject_Code, code)).length
+  : 0;
+
+const recOn = (d, code, k) => rows("Attendance").find(r =>
+  String(r.Date || "").slice(0, 10) === d && sameCode(r["Subject Code"], code) && kindOf(r) === k
+);
+
+function markAttRecord(code, k, status, d, sem) {
+  const ex = recOn(d, code, k);
+  const dt = parseD(d) || new Date();
+  upsert("Attendance", {
+    "Attendance ID": ex ? ex["Attendance ID"] : uid(),
+    Date: d,
+    "Subject Code": code,
+    Type: KL[k],
+    Status: status,
+    "Semester Week": semWeek(dt) || "",
+    Semester: sem || S.ui.attSem || currentSem()
+  });
+}
+
+function updateRecordStatus(id, status) {
+  const ex = rows("Attendance").find(r => r["Attendance ID"] === id);
+  if (!ex) return;
+  upsert("Attendance", Object.assign({}, ex, { Status: status }));
+  toast(`${subjName(ex["Subject Code"])}: ${status}`);
+}
+
+function openAttStudioForm(row, prefill) {
+  const sem = S.ui.attSem || currentSem();
+  const enforceType = f => {
+    const c = f.elements["Subject Code"].value;
+    const ty = f.elements.Type;
+    const allow = !c || hasPractical(c);
+    [...ty.options].forEach(o => { o.disabled = o.value === "Practical" && !allow; });
+    if (!allow && ty.value === "Practical") ty.value = "Lecture";
+  };
+  const baseRow = row ? Object.assign({}, row, { Type: KL[kindOf(row)] }) : null;
+  const form = openForm({
+    title: row ? "Edit attendance record" : "Add attendance record",
+    sheet: "Attendance",
+    onDelete: false,
+    row: baseRow,
+    fields: [
+      {
+        k: "Date", type: "date", req: true,
+        def: () => (prefill && prefill.Date) || ST.date || todayStr(),
+        onChange: f => { f.elements["Semester Week"].value = semWeek(parseD(f.elements.Date.value)) || ""; }
+      },
+      {
+        k: "Subject Code", label: "Subject", type: "select", full: true, onChange: enforceType,
+        def: () => (prefill && prefill["Subject Code"]) || "",
+        options: () => { const opts = subjOptions(sem); return opts.length ? opts : subjOptions(); }
+      },
+      { k: "Type", type: "select", options: ["Lecture", "Practical"], def: () => (prefill && prefill.Type) || "Lecture" },
+      { k: "Status", type: "select", options: ["Attended", "Not Attended", "Canceled"], def: "Attended" },
+      { k: "Semester", type: "select", options: () => semesters(), def: () => sem },
+      { k: "Semester Week", type: "number", def: () => semWeek(parseD((prefill && prefill.Date) || ST.date)) || "" }
+    ]
+  });
+  enforceType(form);
+  if (!row) {
+    form.addEventListener("submit", e => {
+      const d = form.elements.Date.value;
+      const c = form.elements["Subject Code"].value;
+      const k = form.elements.Type.value === "Practical" ? "P" : "L";
+      if (c && recOn(d, c, k)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toast("Already recorded for that date & type — update it directly inline or from History.");
+      }
+    }, true);
+  }
+}
+
+// ── Semester Plan & Projection Engine (mirrors plus.js semPlan/remWeeks/rateMap/futureExtra) ──
+function getSemPlanLocal(sem) {
+  const srv = !!(S.data.PlusSettings && S.data.PlusSettings.headers && S.data.PlusSettings.headers.length);
+  const plusLocal = load("uh_plus", { planL: [], breakL: [] }) || {};
+  const pRows = srv ? rows("Semester Plan") : (plusLocal.planL || []);
+  const bRows = srv ? rows("Break Weeks") : (plusLocal.breakL || []);
+  const row = pRows.find(r => String(r.Semester || "").trim() === sem) || null;
+  const at = rows("AtSettings")[0];
+  const start = parseD(row ? row["Lecture Start"] : at && at["Semester Start Date"]);
+  if (!start) return null;
+  const nz = (k, d) => row ? numVal(row[k], d) : d;
+  const weeks = Math.max(1, nz("Lecture Weeks", 14));
+  const sl = Math.max(0, nz("Study Leave Weeks", 1));
+  const ex = Math.max(0, nz("Exam Weeks", 2));
+  const vac = Math.max(0, nz("Vacation Weeks", 4));
+  const br = bRows
+    .filter(r => !String(r.Semester || "").trim() || String(r.Semester).trim() === sem)
+    .map(r => ({ from: parseD(r.From), to: parseD(r.To || r.From), reason: r.Reason || "" }))
+    .filter(b => b.from && b.to);
+
+  const weekList = [];
+  let n = 0, k = 0;
+  while (n < weeks && k < 60) {
+    const s = addDays(start, 7 * k), e = addDays(s, 6);
+    const off = br.reduce((acc, b) => acc + Math.max(0, dayDiff(b.from > s ? b.from : s, b.to < e ? b.to : e) + 1), 0);
+    if (off >= 4) weekList.push({ s, e, n: null, brk: true });
+    else { n++; weekList.push({ s, e, n }); }
+    k++;
+  }
+  const lecEnd = weekList[weekList.length - 1].e;
+  const ov = key => row && row[key] ? parseD(row[key]) : null;
+  const slS = ov("Study Leave Start") || addDays(lecEnd, 1), slE = addDays(slS, sl * 7 - 1);
+  const exS = ov("Exam Start") || addDays(slE, 1), exE = addDays(exS, ex * 7 - 1);
+  const vS = ov("Vacation Start") || addDays(exE, 1), nx = ov("Next Semester Start"), vE = nx ? addDays(nx, -1) : addDays(vS, vac * 7 - 1);
+  const phases = [
+    { name: "Lectures", em: "📘", s: start, e: lecEnd },
+    sl && { name: "Study Leave", em: "📖", s: slS, e: slE },
+    ex && { name: "Exams", em: "📝", s: exS, e: exE },
+    vac && { name: "Vacation", em: "🏖️", s: vS, e: vE }
+  ].filter(Boolean);
+  return { sem, row, start, weeks, weekList, lecEnd, phases };
+}
+
+function getPhaseOn(pl, d = new Date()) {
+  if (!pl) return null;
+  const t = sod(d).getTime();
+  if (t < pl.start.getTime()) return { name: "Before semester", em: "⏳" };
+  const p = pl.phases.find(x => t >= x.s.getTime() && t <= x.e.getTime());
+  if (!p) return { name: "Between semesters", em: "⏭" };
+  if (p.name !== "Lectures") return p;
+  const w = pl.weekList.find(x => t >= x.s.getTime() && t <= x.e.getTime());
+  return w && w.brk ? { name: "Break week", em: "🎌", s: w.s, e: w.e } : Object.assign({}, p, { week: w && w.n });
+}
+
+function getRemWeeks(pl, d = new Date()) {
+  if (!pl) return 0;
+  const t = sod(d).getTime();
+  let r = 0;
+  pl.weekList.forEach(w => {
+    if (w.brk) return;
+    if (w.s.getTime() > t) r += 1;
+    else if (w.e.getTime() >= t) r += (w.e.getTime() - t) / 864e5 / 7;
+  });
+  return r;
+}
+
+function buildRateMap(sem, pl) {
+  const o = {};
+  const elapsed = Math.max(1, pl ? pl.weeks - getRemWeeks(pl) : (semWeek() || 1));
+  const tt = rows("Timetable").filter(r => !sem || !r.Semester || String(r.Semester).trim() === sem);
+  if (tt.length) {
+    tt.forEach(r => {
+      const code = String(r["Subject Code"] || "").trim().toUpperCase();
+      if (!code) return;
+      const k = code + "|" + kindOf(r);
+      o[k] = (o[k] || 0) + 1;
+    });
+  } else {
+    rows("Attendance").forEach(r => {
+      if ((sem && String(r.Semester || "").trim() !== sem) || isCanc(r.Status)) return;
+      const code = String(r["Subject Code"] || "").trim().toUpperCase();
+      if (!code) return;
+      const k = code + "|" + kindOf(r);
+      o[k] = (o[k] || 0) + 1;
+    });
+    Object.keys(o).forEach(k => { o[k] /= elapsed; });
+  }
+  return o;
+}
+
+function buildFutureExtra(sem) {
+  const o = {}, t = sod(new Date()).getTime();
+  rows("ExtraLec").forEach(r => {
+    if (sem && r.Semester && String(r.Semester).trim() !== sem) return;
+    const d = parseD(r.Day);
+    if (!d || d.getTime() <= t) return;
+    const code = String(r["Subject Code"] || "").trim().toUpperCase();
+    if (!code) return;
+    const k = code + "|" + kindOf(r);
+    o[k] = (o[k] || 0) + 1;
+  });
+  return o;
+}
+
+// ── Generalized Target % Math ──
+const pctOf = b => b && b.t ? (b.p / b.t) * 100 : null;
+const colFor = (p, tgt) => p == null ? "var(--tx3)" : p < tgt ? "var(--bad)" : p < Math.min(95, tgt + 10) ? "var(--warn)" : "var(--ok)";
+
+function calcAllow(p, t, tgt) {
+  const r = tgt / 100;
+  if (!t) return { canSkip: 0, need: 0 };
+  if (p / t >= r - 1e-9) {
+    return { canSkip: Math.max(0, Math.floor(p / r - t + 1e-9)), need: 0 };
+  }
+  const denom = Math.max(0.01, 1 - r);
+  return { canSkip: 0, need: Math.max(1, Math.ceil((r * t - p) / denom - 1e-9)) };
+}
+
+function projBadge(b, f, tgt) {
+  if (!b.t && !f) return `<span class="pill">No data</span>`;
+  const r = tgt / 100;
+  const tot = b.t + f;
+  const maxAllowedAbs = Math.floor(tot * (1 - r) + 1e-9);
+  const absNow = b.t - b.p;
+  const skipLeft = maxAllowedAbs - absNow;
+  const maxPct = tot ? ((b.p + f) / tot) * 100 : 0;
+  if (!f) {
+    const pc = pctOf(b);
+    return pc >= tgt
+      ? `<span class="pill ok">Final ≥ ${tgt}% ✓</span>`
+      : `<span class="pill bad">Final ${pc.toFixed(0)}% (&lt;${tgt}%)</span>`;
+  }
+  if (skipLeft < 0) return `<span class="pill bad">Max ${maxPct.toFixed(0)}% (&lt;${tgt}%)</span>`;
+  if (skipLeft === 0) return `<span class="pill warn">Attend all ~${f} left</span>`;
+  return `<span class="pill ok">Can skip ${Math.min(skipLeft, f)} / ~${f} left</span>`;
+}
+
+// ── Compute Complete Attendance Dataset for Semester + Type Filter ──
+function computeStudioData(sem, typeFilter) {
+  const allSemRecs = rows("Attendance").filter(r =>
+    r["Attendance ID"] && (!sem || String(r.Semester || "").trim() === sem)
+  );
+  const filteredRecs = typeFilter === "all"
+    ? allSemRecs
+    : allSemRecs.filter(r => kindOf(r) === typeFilter);
+
+  const bySubj = {};
+  const ensure = code => {
+    const key = String(code || "").trim();
+    if (!bySubj[key]) {
+      bySubj[key] = {
+        code: key,
+        name: subjName(key),
+        hasP: hasPractical(key),
+        all: { p: 0, t: 0, c: 0 },
+        L: { p: 0, t: 0, c: 0 },
+        P: { p: 0, t: 0, c: 0 }
+      };
+    }
+    return bySubj[key];
+  };
+
+  // Seed all subjects enrolled in this semester
+  rows("Subject").filter(s => s.SubjectCode && (!sem || String(s.Semester || "").trim() === sem))
+    .forEach(s => ensure(s.SubjectCode));
+
+  let P = 0, T = 0, CN = 0;
+  const wd = Array.from({ length: 7 }, () => ({ a: 0, m: 0 }));
+  const wk = {};
+  const byDay = {}; // YYYY-MM-DD -> { a, m, c }
+
+  filteredRecs.forEach(r => {
+    const code = String(r["Subject Code"] || "").trim();
+    if (!code) return;
+    const x = ensure(code);
+    const k = kindOf(r);
+    const dStr = String(r.Date || "").slice(0, 10);
+    if (dStr) byDay[dStr] = byDay[dStr] || { a: 0, m: 0, c: 0 };
+
+    if (isCanc(r.Status)) {
+      CN++; x.all.c++; x[k].c++;
+      if (dStr) byDay[dStr].c++;
+      return;
+    }
+    const ok = isAtt(r.Status);
+    T++; x.all.t++; x[k].t++;
+    if (ok) { P++; x.all.p++; x[k].p++; }
+    if (dStr) byDay[dStr][ok ? "a" : "m"]++;
+
+    const dt = parseD(r.Date);
+    if (dt) wd[dt.getDay()][ok ? "a" : "m"]++;
+    const w = Number(r["Semester Week"]) || (dt && semWeek(dt)) || 0;
+    if (w) {
+      wk[w] = wk[w] || { p: 0, t: 0 };
+      wk[w].t++;
+      if (ok) wk[w].p++;
+    }
+  });
+
+  // Attendance streak (consecutive non-canceled attended records from most recent)
+  const nonCancSorted = filteredRecs
+    .filter(r => !isCanc(r.Status) && r.Date)
+    .slice()
+    .sort((a, b) => String(b.Date).localeCompare(String(a.Date)));
+  let streak = 0;
+  for (const r of nonCancSorted) {
+    if (isAtt(r.Status)) streak++;
+    else break;
+  }
+
+  return {
+    allSemRecs,
+    filteredRecs,
+    bySubj,
+    P, T, CN,
+    pct: T ? (P / T) * 100 : null,
+    wd, wk, byDay, streak
+  };
+}
+
+// ── Scheduled classes for ANY chosen date (respecting semester) ──
+function classesOnDate(dateStr, sem) {
+  const dt = parseD(dateStr) || new Date();
+  const day = DAYS[dt.getDay()];
+  const seen = new Set();
+  const items = [];
+  const pushItem = (r, isExtra) => {
+    const c = String(r["Subject Code"] || "").trim();
+    if (!c) return;
+    const k = kindOf(r);
+    const key = c.toUpperCase() + "|" + k;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const start = r["Start Time"] ? withTime(dt, r["Start Time"]) : null;
+    items.push({
+      code: c,
+      kind: k,
+      time: start ? fmtT(hm(start)) + (r["End Time"] ? " – " + fmtT(r["End Time"]) : "") : "",
+      loc: r.Location || "",
+      extra: isExtra,
+      sortT: start ? start.getTime() : 9e15
+    });
+  };
+  rows("Timetable").forEach(r => {
+    if (String(r["Day of Week"] || "").trim() !== day || !r["Start Time"]) return;
+    if (sem && r.Semester && String(r.Semester).trim() !== sem) return;
+    pushItem(r, false);
+  });
+  rows("ExtraLec").forEach(r => {
+    if (!sameDay(parseD(r.Day), dt)) return;
+    if (sem && r.Semester && String(r.Semester).trim() !== sem) return;
+    pushItem(r, true);
+  });
+  items.sort((a, b) => a.sortT - b.sortT);
+
+  // Fallback: if viewing another semester or timetable filtered by phase, still check Timetable directly when user enables showAllDate
+  if (AP.showAllDate) {
+    const subs = [...new Set([
+      ...rows("Subject").filter(s => s.SubjectCode && (!sem || String(s.Semester || "").trim() === sem)).map(s => String(s.SubjectCode).trim()),
+      ...rows("Attendance").filter(r => (!sem || String(r.Semester || "").trim() === sem) && r["Subject Code"]).map(r => String(r["Subject Code"]).trim())
+    ])];
+    subs.forEach(c => {
+      const kinds = hasPractical(c) ? ["L", "P"] : ["L"];
+      kinds.forEach(k => {
+        const key = c.toUpperCase() + "|" + k;
+        if (!seen.has(key)) {
+          seen.add(key);
+          items.push({ code: c, kind: k, time: "", loc: "", extra: false, manual: true });
+        }
+      });
+    });
+  }
+  return items;
+}
+
+function exportAttendanceCSV(sem, recs) {
+  const header = ["Date", "Semester", "Week", "Subject Code", "Subject Name", "Type", "Status"];
+  const escCsv = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [header.map(escCsv).join(",")];
+  recs.slice().sort((a, b) => String(b.Date || "").localeCompare(String(a.Date || ""))).forEach(r => {
+    lines.push([
+      String(r.Date || "").slice(0, 10),
+      r.Semester || sem,
+      r["Semester Week"] || "",
+      r["Subject Code"] || "",
+      subjName(r["Subject Code"]),
+      KL[kindOf(r)],
+      r.Status || ""
+    ].map(escCsv).join(","));
+  });
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `attendance-${(sem || "all").replace(/\W+/g, "_")}-${todayStr()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 300);
+  toast(`Exported ${recs.length} records to CSV`);
+}
+
+// ── Main Combined Attendance Studio View ──
+VIEWS.attendance = () => {
+  const sem = S.ui.attSem || currentSem();
+  const sems = semesters();
+  const tgt = AP.target || 80;
+  const data = computeStudioData(sem, AP.typeFilter);
+  const pl = getSemPlanLocal(sem);
+  const ph = getPhaseOn(pl);
+  const rw = getRemWeeks(pl);
+  const rates = buildRateMap(sem, pl);
+  const fExtra = buildFutureExtra(sem);
+  const futOf = (code, k) => Math.round((rates[code.toUpperCase() + "|" + k] || 0) * rw) + (fExtra[code.toUpperCase() + "|" + k] || 0);
+
+  // Subject list enrichment
+  const allSubjs = Object.values(data.bySubj).map(x => {
+    const fL = futOf(x.code, "L");
+    const fP = x.hasP ? futOf(x.code, "P") : 0;
+    const fTot = AP.typeFilter === "L" ? fL : AP.typeFilter === "P" ? fP : (fL + fP);
+    const pct = pctOf(x.all);
+    const allow = calcAllow(x.all.p, x.all.t, tgt);
+    const atRisk = pct !== null && pct < tgt;
+    return Object.assign({}, x, { fL, fP, fTot, pct, allow, atRisk });
+  });
+
+  const activeSubjs = allSubjs.filter(x => x.all.t > 0);
+  const riskSubjs = activeSubjs.filter(x => x.atRisk);
+  const safeCount = activeSubjs.length - riskSubjs.length;
+
+  let futTotal = 0;
+  allSubjs.forEach(x => { futTotal += x.fTot; });
+
+  // Overall Donut parts
+  const parts = [
+    { l: "Attended", v: data.P, c: "var(--ok)", t: data.P },
+    { l: "Absent", v: Math.max(0, data.T - data.P), c: "var(--bad)", t: Math.max(0, data.T - data.P) },
+    { l: "Canceled", v: data.CN, c: "var(--tx3)", t: data.CN }
+  ];
+
+  // Smart Insights
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const missedWd = order.map(i => ({ l: DAYS[i].slice(0, 3), v: data.wd[i].m, c: "var(--bad)" }));
+  const worstDay = missedWd.reduce((b, x) => x.v > (b ? b.v : 0) ? x : b, null);
+  const lowestSub = activeSubjs.slice().sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101))[0];
+  const overallAllow = calcAllow(data.P, data.T, tgt);
+
+  const insights = [];
+  if (data.pct !== null) {
+    if (data.pct >= tgt) {
+      insights.push({ cls: "ok", txt: `✅ Overall ${data.pct.toFixed(1)}% — above your ${tgt}% target (${overallAllow.canSkip} skip buffer)` });
+    } else {
+      insights.push({ cls: "bad", txt: `⚠️ Overall ${data.pct.toFixed(1)}% — need ${overallAllow.need} attended in a row to reach ${tgt}%` });
+    }
+  }
+  if (riskSubjs.length) {
+    insights.push({ cls: "bad", txt: `🔻 Below ${tgt}% (${riskSubjs.length}): ${riskSubjs.slice(0, 3).map(x => esc(x.name)).join(", ")}${riskSubjs.length > 3 ? ` +${riskSubjs.length - 3}` : ""}` });
+  } else if (activeSubjs.length) {
+    insights.push({ cls: "ok", txt: `🛡️ All ${activeSubjs.length} tracked subjects are meeting ${tgt}%` });
+  }
+  if (worstDay && worstDay.v > 0) {
+    insights.push({ cls: "warn", txt: `📆 Most absences on ${worstDay.l} (${worstDay.v})` });
+  }
+  if (lowestSub && lowestSub.pct !== null) {
+    insights.push({ cls: lowestSub.atRisk ? "bad" : "", txt: `📉 Lowest: ${esc(lowestSub.name)} (${lowestSub.pct.toFixed(0)}%)` });
+  }
+  if (data.streak >= 3) {
+    insights.push({ cls: "ok", txt: `🔥 ${data.streak}-class attendance streak` });
+  }
+
+  // Marking desk data for selected date
+  const selDate = ST.date || todayStr();
+  const selDt = parseD(selDate) || new Date();
+  const selWk = semWeek(selDt);
+  const isToday = selDate === todayStr();
+  const hols = typeof holidaysOn === "function" && typeof holidayMap === "function" ? holidaysOn(selDt, holidayMap()) : [];
+  let dateClasses = classesOnDate(selDate, sem);
+  if (AP.typeFilter !== "all") dateClasses = dateClasses.filter(c => c.kind === AP.typeFilter);
+  const unmarkedCount = dateClasses.filter(it => !recOn(selDate, it.code, it.kind)).length;
+
+  // Filtered & sorted subject cards
+  let shownSubjs = allSubjs.slice();
+  if (AP.riskFilter === "risk") shownSubjs = shownSubjs.filter(x => x.atRisk);
+  else if (AP.riskFilter === "safe") shownSubjs = shownSubjs.filter(x => !x.atRisk && x.all.t > 0);
+
+  if (AP.sortBy === "risk") shownSubjs.sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101));
+  else if (AP.sortBy === "high") shownSubjs.sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1));
+  else if (AP.sortBy === "name") shownSubjs.sort((a, b) => a.name.localeCompare(b.name));
+  else if (AP.sortBy === "total") shownSubjs.sort((a, b) => b.all.t - a.all.t);
+
+  const hasSim = Object.values(ST.sim).some(v => v && (v.a > 0 || v.m > 0));
+
+  // Charts data
+  const weeks = Object.keys(data.wk).map(Number).sort((a, b) => a - b);
+  let cp = 0, ct = 0;
+  const cumTrend = weeks.map(w => { cp += data.wk[w].p; ct += data.wk[w].t; return { l: "W" + w, v: (cp / ct) * 100 }; });
+  const weeklyBars = weeks.map(w => {
+    const wp = (data.wk[w].p / data.wk[w].t) * 100;
+    return { l: "W" + w, v: Math.round(wp), c: wp < tgt ? "var(--bad)" : "var(--ok)" };
+  });
+
+  // Split subject bars (matching legacy analysis split detail)
+  const chartBars = [];
+  allSubjs.filter(x => x.all.t > 0).sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101)).forEach(x => {
+    if (AP.typeFilter === "all" && x.hasP && (x.L.t || x.P.t)) {
+      if (x.L.t) chartBars.push({ l: x.code + "·L", v: Math.round(pctOf(x.L)), c: colFor(pctOf(x.L), tgt) });
+      if (x.P.t) chartBars.push({ l: x.code + "·P", v: Math.round(pctOf(x.P)), c: colFor(pctOf(x.P), tgt) });
+    } else {
+      chartBars.push({ l: x.code, v: Math.round(x.pct ?? 0), c: colFor(x.pct, tgt) });
+    }
+  });
+
+  // 10-Week Daily Heatmap (70 days ending current week's Sunday)
+  const now = new Date();
+  const hmStart = new Date(now);
+  hmStart.setDate(now.getDate() - ((now.getDay() + 6) % 7) - 63);
+  let hmHtml = "";
+  for (let i = 0; i < 70; i++) {
+    const d = addDays(hmStart, i);
+    const ds = ymd(d);
+    const fut = sod(d) > sod(now);
+    const info = data.byDay[ds];
+    let cls = "";
+    let tip = `${fmtD(d)}: No records`;
+    if (fut) cls = "fut";
+    else if (info) {
+      if (info.a > 0 && info.m === 0) cls = "ok";
+      else if (info.a > 0 && info.m > 0) cls = "mix";
+      else if (info.m > 0) cls = "bad";
+      else if (info.c > 0) cls = "cn";
+      tip = `${fmtD(d)}: ${info.a} attended, ${info.m} absent${info.c ? `, ${info.c} canceled` : ""}`;
+    }
+    hmHtml += `<span class="atx-hm-cell ${cls}" title="${esc(tip)}"></span>`;
+  }
+
+  // History log filtering
+  const q = String(AP.recQ || "").trim().toLowerCase();
+  const histAll = data.allSemRecs
+    .filter(r => {
+      if (AP.recType !== "all" && kindOf(r) !== AP.recType) return false;
+      if (AP.recStatus !== "all" && norm(r.Status) !== norm(AP.recStatus)) return false;
+      if (AP.recSubj && !sameCode(r["Subject Code"], AP.recSubj)) return false;
+      if (q) {
+        const hay = `${r["Subject Code"]} ${subjName(r["Subject Code"])} ${r.Date} ${r.Status} ${KL[kindOf(r)]}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => String(b.Date || "").localeCompare(String(a.Date || "")));
+  const histShown = histAll.slice(0, AP.recLimit || 15);
+
+  const showMark = AP.view === "all" || AP.view === "mark";
+  const showAnalysis = AP.view === "all" || AP.view === "analysis";
+
+  return `<div class="atx-wrap">
+
+    <!-- 1. COMMAND BAR -->
+    <div class="atx-bar">
+      <div class="atx-bar-group">
+        <span class="atx-bar-lbl">Sem</span>
+        <select id="asem" aria-label="Semester">${sems.map(s => `<option ${s === sem ? "selected" : ""}>${esc(s)}</option>`).join("") || `<option value="">Current</option>`}</select>
+      </div>
+
+      <div class="atx-bar-group">
+        <span class="atx-bar-lbl">Target</span>
+        <div class="atx-seg" role="group" aria-label="Target attendance">
+          ${[75, 80, 85, 90].map(v => `<button type="button" class="${tgt === v ? "on" : ""}" data-atx-tgt="${v}">${v}%</button>`).join("")}
+        </div>
+      </div>
+
+      <div class="atx-bar-group">
+        <div class="atx-seg" role="group" aria-label="Class type filter">
+          <button type="button" class="${AP.typeFilter === "all" ? "on" : ""}" data-atx-tf="all">All</button>
+          <button type="button" class="${AP.typeFilter === "L" ? "on" : ""}" data-atx-tf="L">📘 Lec</button>
+          <button type="button" class="${AP.typeFilter === "P" ? "on" : ""}" data-atx-tf="P">🔬 Prac</button>
+        </div>
+      </div>
+
+      <div class="atx-bar-group">
+        <div class="atx-seg" role="group" aria-label="Studio layout">
+          <button type="button" class="${AP.view === "all" ? "on" : ""}" data-atx-view="all">✨ Studio</button>
+          <button type="button" class="${AP.view === "mark" ? "on" : ""}" data-atx-view="mark">✍️ Mark</button>
+          <button type="button" class="${AP.view === "analysis" ? "on" : ""}" data-atx-view="analysis">📊 Analysis</button>
+        </div>
+      </div>
+
+      <div class="atx-bar-acts">
+        <button type="button" class="btn pri sm" id="atx-add">＋ Add record</button>
+        <button type="button" class="btn sm" id="atx-csv" title="Export semester attendance as CSV">📥 CSV</button>
+      </div>
+    </div>
+
+    <!-- 2. HERO OVERVIEW & KPI STRIP -->
+    <div class="atx-hero">
+      <div class="atx-overview-card">
+        <div class="row" style="align-items:center;justify-content:space-between">
+          <b style="font-size:13px">🎯 Overall Standing</b>
+          <span class="pill ${data.pct === null ? "" : data.pct < tgt ? "bad" : "ok"}">${data.pct === null ? "No data" : data.pct >= tgt ? `≥ ${tgt}% Safe` : `Below ${tgt}%`}</span>
+        </div>
+        <div class="atx-donut-row">
+          ${donut(parts, data.pct !== null ? data.pct.toFixed(1) + "%" : "—")}
+          ${legend(parts)}
+        </div>
+      </div>
+
+      <div class="atx-kpis-col">
+        <div class="atx-kpi-grid">
+          <div class="atx-kpi" style="--k-col:var(--ok)">
+            <div class="atx-kpi-lbl"><span>Attended</span><span>✅</span></div>
+            <div class="atx-kpi-val">${data.P}<small style="font-size:12px;font-weight:600;color:var(--tx3)"> / ${data.T}</small></div>
+            <div class="atx-kpi-sub">${data.streak ? `🔥 ${data.streak} streak` : "Mark today to build streak"}</div>
+          </div>
+
+          <div class="atx-kpi" style="--k-col:var(--bad)">
+            <div class="atx-kpi-lbl"><span>Absent</span><span>❌</span></div>
+            <div class="atx-kpi-val">${Math.max(0, data.T - data.P)}</div>
+            <div class="atx-kpi-sub">${data.CN} canceled class${data.CN === 1 ? "" : "es"}</div>
+          </div>
+
+          <div class="atx-kpi" style="--k-col:${riskSubjs.length ? "var(--bad)" : "var(--acc)"}">
+            <div class="atx-kpi-lbl"><span>Subject Health</span><span>🛡️</span></div>
+            <div class="atx-kpi-val">${safeCount}<small style="font-size:12px;font-weight:600;color:var(--tx3)"> / ${activeSubjs.length}</small></div>
+            <div class="atx-kpi-sub">${riskSubjs.length ? `<b style="color:var(--bad)">${riskSubjs.length} below ${tgt}%</b>` : activeSubjs.length ? "All meeting target" : "No tracked subjects"}</div>
+          </div>
+
+          <div class="atx-kpi" style="--k-col:var(--warn)">
+            <div class="atx-kpi-lbl"><span>Semester Forecast</span><span>📆</span></div>
+            <div class="atx-kpi-proj">${projBadge({ p: data.P, t: data.T }, futTotal, tgt)}</div>
+            <div class="atx-kpi-sub" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:3px">
+              ${pl ? `<span>${ph ? ph.em : "📘"} ~${rw < 0.05 ? "0" : rw.toFixed(1)}w left</span>` : `<span>No sem dates</span>`}
+              <label title="Total lecture weeks in semester" style="display:inline-flex;align-items:center;gap:3px">· wk <input type="number" id="swk" min="4" max="24" value="${pl ? pl.weeks : 14}"></label>
+              <a href="#semcal" style="font-weight:600">edit</a>
+            </div>
+          </div>
+        </div>
+
+        ${insights.length ? `<div class="atx-insights">${insights.map(i => `<span class="atx-ins-chip ${i.cls}">${i.txt}</span>`).join("")}</div>` : ""}
+      </div>
+    </div>
+
+    <!-- 3. MARKING DESK + SUBJECT HEALTH / SIMULATOR -->
+    <div class="atx-main-grid ${showMark ? "" : "single"}">
+
+      ${showMark ? `
+      <section class="atx-card">
+        <div class="atx-card-hd">
+          <h3>✍️ Quick Marking Desk</h3>
+          <div class="row" style="gap:5px">
+            ${unmarkedCount > 0 ? `<button type="button" class="btn sm pri" id="atx-mark-all" title="Mark all unmarked classes on this date as Attended">⚡ Mark all (${unmarkedCount})</button>` : ""}
+          </div>
+        </div>
+
+        <div class="atx-datebar">
+          <button type="button" class="btn sm" id="atx-dprev" title="Previous day">◀</button>
+          <input type="date" id="atx-date" value="${esc(selDate)}" aria-label="Select date to mark">
+          <button type="button" class="btn sm" id="atx-dnext" title="Next day">▶</button>
+          ${!isToday ? `<button type="button" class="btn sm" id="atx-dtoday">Today</button>` : ""}
+          <div class="atx-date-meta">
+            <b>${esc(fmtD(selDt))}</b>
+            ${selWk ? `<span class="pill">W${selWk}</span>` : ""}
+            ${hols.length ? `<span class="pill bad">🎌 ${esc(hols[0])}</span>` : ""}
+          </div>
+        </div>
+
+        <div class="atx-mark-list">
+          ${dateClasses.map(it => {
+            const m = recOn(selDate, it.code, it.kind);
+            const isOk = m && isAtt(m.Status);
+            const isCn = m && isCanc(m.Status);
+            const isAb = m && !isOk && !isCn;
+            const rowCls = isOk ? "st-ok" : isAb ? "st-bad" : isCn ? "st-cn" : "";
+            return `<div class="atx-mark-row ${rowCls}">
+              <div class="atx-mark-info">
+                <div class="atx-mark-title">${esc(subjName(it.code))}</div>
+                <div class="atx-mark-sub">
+                  ${typePill(it.kind)}
+                  ${it.time ? `<span>${esc(it.time)}</span>` : ""}
+                  ${it.loc ? `<span>· ${esc(it.loc)}</span>` : ""}
+                  ${it.extra ? `<span class="pill ok">Extra</span>` : ""}
+                  ${it.manual ? `<span class="tiny">Off-timetable</span>` : ""}
+                </div>
+              </div>
+              <div class="atx-st-btns" role="group" aria-label="Mark ${esc(it.code)}">
+                <button type="button" class="atx-st-btn ${isOk ? "active-ok" : ""}" data-atx-mark="${esc(it.code)}|${it.kind}|Attended" title="Attended">✅<span>Yes</span></button>
+                <button type="button" class="atx-st-btn ${isAb ? "active-bad" : ""}" data-atx-mark="${esc(it.code)}|${it.kind}|Not Attended" title="Not Attended">❌<span>No</span></button>
+                <button type="button" class="atx-st-btn ${isCn ? "active-cn" : ""}" data-atx-mark="${esc(it.code)}|${it.kind}|Canceled" title="Lecture Canceled">🚫<span>Cancel</span></button>
+              </div>
+            </div>`;
+          }).join("") || `<div class="empty" style="padding:18px 10px">No timetable classes on ${esc(fmtD(selDt))} 🎉<br><span class="tiny">Toggle “Show all subjects” below or click “＋ Add record” for any special class.</span></div>`}
+        </div>
+
+        <div class="atx-desk-foot">
+          <label class="atx-toggle">
+            <input type="checkbox" id="atx-showall" ${AP.showAllDate ? "checked" : ""}>
+            <span>Show all semester subjects</span>
+          </label>
+          <span class="tiny">🚫 Canceled before class stops Telegram alerts</span>
+        </div>
+      </section>
+      ` : ""}
+
+      <section class="atx-card">
+        <div class="atx-card-hd">
+          <h3>📚 Subject Health &amp; What-If Simulator</h3>
+          <div class="row wrap" style="gap:5px">
+            <div class="atx-seg">
+              <button type="button" class="${AP.riskFilter === "all" ? "on" : ""}" data-atx-rf="all">All (${allSubjs.length})</button>
+              <button type="button" class="${AP.riskFilter === "risk" ? "on" : ""}" data-atx-rf="risk">At Risk (${riskSubjs.length})</button>
+              <button type="button" class="${AP.riskFilter === "safe" ? "on" : ""}" data-atx-rf="safe">Safe (${safeCount})</button>
+            </div>
+            <select id="atx-sort" style="width:auto;height:24px;padding:0 20px 0 7px;font-size:11px" aria-label="Sort subjects">
+              <option value="risk" ${AP.sortBy === "risk" ? "selected" : ""}>Lowest %</option>
+              <option value="high" ${AP.sortBy === "high" ? "selected" : ""}>Highest %</option>
+              <option value="name" ${AP.sortBy === "name" ? "selected" : ""}>Name A–Z</option>
+              <option value="total" ${AP.sortBy === "total" ? "selected" : ""}>Most classes</option>
+            </select>
+            ${hasSim ? `<button type="button" class="btn sm" id="atx-sim-reset" title="Reset What-If simulations">↺ Reset sim</button>` : ""}
+          </div>
+        </div>
+
+        <div class="atx-sub-grid">
+          ${shownSubjs.map(x => {
+            const sim = ST.sim[x.code] || { a: 0, m: 0 };
+            const simOn = sim.a > 0 || sim.m > 0;
+            const simP = x.all.p + sim.a;
+            const simT = x.all.t + sim.a + sim.m;
+            const simPct = simT ? (simP / simT) * 100 : null;
+            const dispPct = simOn ? simPct : x.pct;
+            const barW = Math.max(0, Math.min(100, dispPct ?? 0));
+            const col = colFor(dispPct, tgt);
+            const mc = matsCount(x.code);
+            return `<div class="atx-sub-card ${x.atRisk && !simOn ? "risk" : ""}">
+              <div class="atx-sub-top">
+                <div style="min-width:0">
+                  <div class="atx-sub-name">${esc(x.name)}</div>
+                  <div class="atx-sub-code">${esc(x.code)}${x.all.c ? ` · ${x.all.c} canceled` : ""}</div>
+                </div>
+                <div class="row" style="gap:4px;align-items:center">
+                  ${mc ? `<button type="button" class="btn sm qm" data-qm="${esc(x.code)}" title="Study materials (${mc})">📚 ${mc}</button>` : ""}
+                  <button type="button" class="btn sm" data-atx-qadd="${esc(x.code)}" title="Add record for ${esc(x.code)}">＋</button>
+                  <span class="atx-pct-badge" style="color:${col}">${dispPct == null ? "—" : dispPct.toFixed(0) + "%"}</span>
+                </div>
+              </div>
+
+              <div class="atx-bar-wrap" title="Target line: ${tgt}%">
+                <div class="atx-bar-fill" style="width:${barW}%;background:${col}"></div>
+                <div class="atx-bar-target" style="left:${tgt}%"></div>
+              </div>
+
+              <div class="atx-sub-meta">
+                <span><b>${x.all.p}/${x.all.t}</b> attended</span>
+                <span>${!x.all.t ? "No records yet" : x.allow.need ? `<b style="color:var(--bad)">Attend ${x.allow.need} in a row</b>` : `Can skip <b>${x.allow.canSkip}</b> now`}</span>
+              </div>
+
+              <div class="row wrap" style="gap:5px;align-items:center">
+                ${projBadge(x.all, x.fTot, tgt)}
+              </div>
+
+              ${AP.typeFilter === "all" && x.hasP && (x.L.t || x.P.t) ? `
+              <div class="atx-split-rows">
+                <div class="atx-split-line">
+                  <span>📘 Lec: <b>${x.L.p}/${x.L.t}</b> (${x.L.t ? pctOf(x.L).toFixed(0) + "%" : "—"})</span>
+                  <span style="color:var(--tx3)">${projBadge(x.L, x.fL, tgt).replace(/<[^>]+>/g, "")}</span>
+                </div>
+                <div class="atx-split-line">
+                  <span>🔬 Prac: <b>${x.P.p}/${x.P.t}</b> (${x.P.t ? pctOf(x.P).toFixed(0) + "%" : "—"})</span>
+                  <span style="color:var(--tx3)">${projBadge(x.P, x.fP, tgt).replace(/<[^>]+>/g, "")}</span>
+                </div>
+              </div>` : ""}
+
+              <div class="atx-sim">
+                <div class="atx-sim-ctrl">
+                  <span class="tiny">What-if:</span>
+                  <span class="atx-step" title="Simulate attending more classes">
+                    <button type="button" data-atx-sim="${esc(x.code)}|a|-1">−</button>
+                    <span style="color:var(--ok)">+${sim.a}✅</span>
+                    <button type="button" data-atx-sim="${esc(x.code)}|a|1">+</button>
+                  </span>
+                  <span class="atx-step" title="Simulate skipping more classes">
+                    <button type="button" data-atx-sim="${esc(x.code)}|m|-1">−</button>
+                    <span style="color:var(--bad)">+${sim.m}❌</span>
+                    <button type="button" data-atx-sim="${esc(x.code)}|m|1">+</button>
+                  </span>
+                </div>
+                ${simOn ? `<span class="atx-sim-out" style="color:${col}">${simPct.toFixed(1)}%${x.pct != null ? ` (${simPct >= x.pct ? "+" : ""}${(simPct - x.pct).toFixed(1)}%)` : ""}</span>` : ""}
+              </div>
+            </div>`;
+          }).join("") || `<div class="empty" style="grid-column:1/-1">No subjects match this filter</div>`}
+        </div>
+      </section>
+    </div>
+
+    <!-- 4. INTEGRATED VISUAL ANALYTICS -->
+    ${showAnalysis ? `
+    <div class="atx-charts-grid">
+      <section class="atx-card">
+        <div class="atx-card-hd"><h3>📊 Attendance by Subject</h3><span class="tiny">Target ${tgt}% line</span></div>
+        ${chartBars.length ? bars(chartBars, { max: 100, ref: tgt, fmt: v => v + "%" }) : `<div class="empty">No attendance data yet</div>`}
+      </section>
+
+      <section class="atx-card">
+        <div class="atx-card-hd"><h3>📈 Cumulative Trend by Week</h3><span class="tiny">Running %</span></div>
+        ${cumTrend.length ? lineChart(cumTrend, { ref: tgt }) : `<div class="empty">Needs “Semester Week” data</div>`}
+      </section>
+
+      <section class="atx-card">
+        <div class="atx-card-hd"><h3>📅 Weekly Attendance %</h3><span class="tiny">${weeks.length} week${weeks.length === 1 ? "" : "s"}</span></div>
+        ${weeklyBars.length ? bars(weeklyBars, { max: 100, ref: tgt, fmt: v => v + "%" }) : `<div class="empty">No weekly data yet</div>`}
+      </section>
+
+      <section class="atx-card">
+        <div class="atx-card-hd"><h3>🚫 Absences by Weekday</h3><span class="tiny">Pattern check</span></div>
+        ${data.T ? bars(missedWd, { fmt: v => v }) : `<div class="empty">No absences recorded</div>`}
+      </section>
+
+      <section class="atx-card" style="grid-column:1 / -1">
+        <div class="atx-card-hd"><h3>🗓 10-Week Attendance Heatmap</h3><span class="tiny">Mon → Sun per column</span></div>
+        <div class="atx-hm-grid">${hmHtml}</div>
+        <div class="atx-hm-leg">
+          <span><i class="atx-hm-dot" style="background:rgba(52,211,153,0.75)"></i> All attended</span>
+          <span><i class="atx-hm-dot" style="background:rgba(251,191,36,0.75)"></i> Mixed</span>
+          <span><i class="atx-hm-dot" style="background:rgba(251,113,133,0.75)"></i> Absent</span>
+          <span><i class="atx-hm-dot" style="background:rgba(148,163,184,0.45)"></i> Canceled</span>
+        </div>
+      </section>
+    </div>
+    ` : ""}
+
+    <!-- 5. SEARCHABLE & UPDATABLE HISTORY LOG -->
+    <section class="atx-card">
+      <div class="atx-card-hd">
+        <h3>🕘 Attendance History</h3>
+        <span class="tiny">${histAll.length} record${histAll.length === 1 ? "" : "s"} matched</span>
+      </div>
+
+      <div class="atx-hist-tools">
+        <input type="search" id="atx-hq" value="${esc(AP.recQ || "")}" placeholder="Search subject, date, status…" aria-label="Search attendance history">
+        <select id="atx-hsub" aria-label="Filter by subject">
+          <option value="">All subjects</option>
+          ${allSubjs.map(x => `<option value="${esc(x.code)}" ${sameCode(AP.recSubj, x.code) ? "selected" : ""}>${esc(x.name)}</option>`).join("")}
+        </select>
+        <select id="atx-htype" aria-label="Filter by type">
+          <option value="all" ${AP.recType === "all" ? "selected" : ""}>All types</option>
+          <option value="L" ${AP.recType === "L" ? "selected" : ""}>📘 Lecture</option>
+          <option value="P" ${AP.recType === "P" ? "selected" : ""}>🔬 Practical</option>
+        </select>
+        <select id="atx-hst" aria-label="Filter by status">
+          <option value="all" ${AP.recStatus === "all" ? "selected" : ""}>All statuses</option>
+          <option value="Attended" ${AP.recStatus === "Attended" ? "selected" : ""}>✅ Attended</option>
+          <option value="Not Attended" ${AP.recStatus === "Not Attended" ? "selected" : ""}>❌ Not Attended</option>
+          <option value="Canceled" ${AP.recStatus === "Canceled" ? "selected" : ""}>🚫 Canceled</option>
+        </select>
+      </div>
+
+      <div class="atx-hist-list">
+        ${histShown.map(r => {
+          const id = r["Attendance ID"];
+          const stVal = isCanc(r.Status) ? "Canceled" : isAtt(r.Status) ? "Attended" : "Not Attended";
+          return `<div class="atx-hist-row">
+            <div class="atx-hist-main">
+              <div class="atx-mark-title">${esc(subjName(r["Subject Code"]))}</div>
+              <div class="atx-mark-sub">
+                <span>${esc(fmtD(parseD(r.Date)))}</span>
+                ${r["Semester Week"] ? `<span>· W${esc(r["Semester Week"])}</span>` : ""}
+                <span>· ${typePill(kindOf(r))}</span>
+              </div>
+            </div>
+            <div class="atx-hist-acts">
+              <select class="atx-inline-st" data-atx-hst="${esc(id)}" aria-label="Change status">
+                <option value="Attended" ${stVal === "Attended" ? "selected" : ""}>✅ Attended</option>
+                <option value="Not Attended" ${stVal === "Not Attended" ? "selected" : ""}>❌ Absent</option>
+                <option value="Canceled" ${stVal === "Canceled" ? "selected" : ""}>🚫 Canceled</option>
+              </select>
+              <button type="button" class="btn sm" data-atx-edit="${esc(id)}" title="Edit record">✎</button>
+              <button type="button" class="btn sm" data-atx-del="${esc(id)}" title="Delete record">🗑</button>
+            </div>
+          </div>`;
+        }).join("") || `<div class="empty">No matching attendance records</div>`}
+      </div>
+
+      ${histAll.length > histShown.length ? `
+      <div class="atx-hist-foot">
+        <span>Showing ${histShown.length} of ${histAll.length}</span>
+        <div class="row" style="gap:6px">
+          <button type="button" class="btn sm" id="atx-more">Show +25</button>
+          <button type="button" class="btn sm" id="atx-allrec">Show all</button>
+        </div>
+      </div>` : ""}
+    </section>
+  </div>`;
+};
+
+// ── Bind Attendance Studio Events ──
+let _hqTimer = null;
+BIND.attendance = () => {
+  const re = () => { render.force = true; render(); };
+  const sem = () => S.ui.attSem || currentSem();
+
+  const asem = $("#asem");
+  if (asem) asem.onchange = e => { S.ui.attSem = e.target.value; ST.sim = {}; re(); };
+
+  $$("[data-atx-tgt]").forEach(b => b.onclick = () => {
+    AP.target = Number(b.dataset.atxTgt) || 80;
+    saveAP();
+    re();
+  });
+
+  $$("[data-atx-tf]").forEach(b => b.onclick = () => {
+    AP.typeFilter = b.dataset.atxTf;
+    saveAP();
+    re();
+  });
+
+  $$("[data-atx-view]").forEach(b => b.onclick = () => {
+    AP.view = b.dataset.atxView;
+    saveAP();
+    re();
+  });
+
+  $$("[data-atx-rf]").forEach(b => b.onclick = () => {
+    AP.riskFilter = b.dataset.atxRf;
+    saveAP();
+    re();
+  });
+
+  const sortEl = $("#atx-sort");
+  if (sortEl) sortEl.onchange = e => { AP.sortBy = e.target.value; saveAP(); re(); };
+
+  const addBtn = $("#atx-add");
+  if (addBtn) addBtn.onclick = () => openAttStudioForm(null, { Date: ST.date });
+
+  const csvBtn = $("#atx-csv");
+  if (csvBtn) csvBtn.onclick = () => {
+    const d = computeStudioData(sem(), AP.typeFilter);
+    exportAttendanceCSV(sem(), d.filteredRecs);
+  };
+
+  // Date navigation
+  const dateInp = $("#atx-date");
+  if (dateInp) dateInp.onchange = e => { if (e.target.value) { ST.date = e.target.value; re(); } };
+  const shiftDate = delta => {
+    const d = parseD(ST.date) || new Date();
+    ST.date = ymd(addDays(d, delta));
+    re();
+  };
+  if ($("#atx-dprev")) $("#atx-dprev").onclick = () => shiftDate(-1);
+  if ($("#atx-dnext")) $("#atx-dnext").onclick = () => shiftDate(1);
+  if ($("#atx-dtoday")) $("#atx-dtoday").onclick = () => { ST.date = todayStr(); re(); };
+
+  const showAllCb = $("#atx-showall");
+  if (showAllCb) showAllCb.onchange = e => { AP.showAllDate = !!e.target.checked; saveAP(); re(); };
+
+  // Inline mark buttons
+  $$("[data-atx-mark]").forEach(b => b.onclick = () => {
+    const [code, k, status] = b.dataset.atxMark.split("|");
+    markAttRecord(code, k, status, ST.date || todayStr(), sem());
+    toast(`${subjName(code)} · ${KL[k]}: ${status}`);
+  });
+
+  // Bulk mark all unmarked on selected date
+  const markAllBtn = $("#atx-mark-all");
+  if (markAllBtn) markAllBtn.onclick = () => {
+    const d = ST.date || todayStr();
+    let list = classesOnDate(d, sem());
+    if (AP.typeFilter !== "all") list = list.filter(c => c.kind === AP.typeFilter);
+    let cnt = 0;
+    list.forEach(it => {
+      if (!recOn(d, it.code, it.kind)) {
+        markAttRecord(it.code, it.kind, "Attended", d, sem());
+        cnt++;
+      }
+    });
+    if (cnt) toast(`Marked ${cnt} class${cnt === 1 ? "" : "es"} Attended ✅`);
+  };
+
+  // Subject quick add
+  $$("[data-atx-qadd]").forEach(b => b.onclick = () => {
+    openAttStudioForm(null, { "Subject Code": b.dataset.atxQadd, Date: ST.date || todayStr() });
+  });
+
+  // What-If Simulator steppers
+  $$("[data-atx-sim]").forEach(b => b.onclick = () => {
+    const [code, field, deltaStr] = b.dataset.atxSim.split("|");
+    const cur = ST.sim[code] || { a: 0, m: 0 };
+    cur[field] = Math.max(0, Math.min(30, (cur[field] || 0) + Number(deltaStr)));
+    ST.sim[code] = cur;
+    re();
+  });
+  if ($("#atx-sim-reset")) $("#atx-sim-reset").onclick = () => { ST.sim = {}; re(); };
+
+  // History search & filters (preserve input focus + caret on debounced re-render)
+  const hq = $("#atx-hq");
+  if (hq) hq.oninput = e => {
+    AP.recQ = e.target.value;
+    AP.recLimit = 15;
+    saveAP();
+    clearTimeout(_hqTimer);
+    _hqTimer = setTimeout(() => {
+      if (!$("#atx-hq")) return;
+      const pos = hq.selectionStart;
+      re();
+      const nx = $("#atx-hq");
+      if (nx) { nx.focus(); try { nx.setSelectionRange(pos, pos); } catch {} }
+    }, 180);
+  };
+  if ($("#atx-hsub")) $("#atx-hsub").onchange = e => { AP.recSubj = e.target.value; AP.recLimit = 15; saveAP(); re(); };
+  if ($("#atx-htype")) $("#atx-htype").onchange = e => { AP.recType = e.target.value; AP.recLimit = 15; saveAP(); re(); };
+  if ($("#atx-hst")) $("#atx-hst").onchange = e => { AP.recStatus = e.target.value; AP.recLimit = 15; saveAP(); re(); };
+
+  // Inline status update in history
+  $$("[data-atx-hst]").forEach(sel => sel.onchange = e => {
+    updateRecordStatus(sel.dataset.atxHst, e.target.value);
+  });
+
+  $$("[data-atx-edit]").forEach(b => b.onclick = () => {
+    const r = rows("Attendance").find(x => x["Attendance ID"] === b.dataset.atxEdit);
+    if (r) openAttStudioForm(r);
+  });
+
+  $$("[data-atx-del]").forEach(b => b.onclick = () => {
+    if (confirm("Delete this attendance record?")) del("Attendance", b.dataset.atxDel);
+  });
+
+  if ($("#atx-more")) $("#atx-more").onclick = () => { AP.recLimit = (AP.recLimit || 15) + 25; saveAP(); re(); };
+  if ($("#atx-allrec")) $("#atx-allrec").onclick = () => { AP.recLimit = 99999; saveAP(); re(); };
+};
+
+})();
+
+/* ═════════════════ modern.js ═════════════════ */
+/* ══════════════════════════════════════════════════════════════════════════════
+   UniHelp v11.2 — Modern Compact UI/UX Controller
+   Loads last (after unihelp.js, dashboard.js, mail.js, focus.js).
+   • Compact small-scale responsive UI across desktop, tablet & mobile
+   • Grouped collapsible desktop sidebar + floating mobile dock + slide-up App Drawer
+   • Unified Hubs: Tasks+Planner, Schedule+Semester, Library (Materials+Notes),
+     Insights (Analytics+Attendance+Sleep) — all legacy hash URLs preserved
+   • ONE Unified Settings Page (Appearance, Sync, Semester, Focus, AI & Privacy,
+     Notifications, Security & Data)
+   • Command Palette (Ctrl/⌘+K) & smooth route transitions
+   ══════════════════════════════════════════════════════════════════════════════ */
+(() => {
+"use strict";
+
+const UI_KEY = "uh_ui_prefs_v11";
+const PRESETS_KEY = "uh_ui_presets_v11";
+const DEF_UI = {
+  theme: "dark",
+  scale: "sm",
+  spacing: "compact",
+  font: "system",
+  accent: "indigo",
+  customHex: "#638dff",
+  motion: "smooth",
+  sideMini: false
+};
+
+const FONT_LIST = [
+  { id: "system",   name: "System UI",     tag: "Native",    stack: 'system-ui, -apple-system, "Segoe UI", sans-serif' },
+  { id: "inter",    name: "Inter",         tag: "Geometric", stack: '"Inter", system-ui, sans-serif',          gf: "Inter:wght@400;500;600;700" },
+  { id: "jakarta",  name: "Jakarta Sans",  tag: "Rounded",   stack: '"Plus Jakarta Sans", system-ui, sans-serif', gf: "Plus+Jakarta+Sans:wght@400;500;600;700" },
+  { id: "humanist", name: "IBM Plex",      tag: "Clean",     stack: '"IBM Plex Sans", system-ui, sans-serif',  gf: "IBM+Plex+Sans:wght@400;500;600;700" },
+  { id: "serif",    name: "Newsreader",    tag: "Editorial", stack: '"Newsreader", Georgia, serif',            gf: "Newsreader:opsz,wght@6..72,400;6..72,600;6..72,700" },
+  { id: "mono",     name: "JetBrains",     tag: "Code",      stack: '"JetBrains Mono", ui-monospace, monospace', gf: "JetBrains+Mono:wght@400;500;600;700" }
+];
+
+const STARTER_PRESETS = [
+  { id: "sp-obs",  name: "Obsidian Compact", builtin: true, settings: { theme: "dark",  scale: "sm",  spacing: "compact", font: "inter",    accent: "indigo",  customHex: "#638dff", motion: "smooth", sideMini: false } },
+  { id: "sp-pap",  name: "Paper Editorial",  builtin: true, settings: { theme: "light", scale: "md",  spacing: "airy",    font: "serif",    accent: "emerald", customHex: "#059669", motion: "smooth", sideMini: false } },
+  { id: "sp-term", name: "Terminal Ultra",   builtin: true, settings: { theme: "dark",  scale: "xs",  spacing: "tight",   font: "mono",     accent: "cyan",    customHex: "#38bdf8", motion: "smooth", sideMini: false } }
+];
+
+function sanitizeThemeObj(raw = {}) {
+  const pick = (v, arr, fb) => arr.includes(v) ? v : fb;
+  const hex = typeof raw.customHex === "string" && /^#[0-9a-f]{6}$/i.test(raw.customHex.trim())
+    ? raw.customHex.trim().toLowerCase() : DEF_UI.customHex;
+  return {
+    theme:     pick(raw.theme,   ["dark", "light", "auto"], DEF_UI.theme),
+    scale:     pick(raw.scale,   ["xxs", "xs", "sm", "md"], DEF_UI.scale),
+    spacing:   pick(raw.spacing, ["tight", "compact", "airy"], DEF_UI.spacing),
+    font:      pick(raw.font,    FONT_LIST.map(f => f.id), DEF_UI.font),
+    accent:    pick(raw.accent,  ["indigo", "cyan", "emerald", "violet", "coral", "custom"], DEF_UI.accent),
+    customHex: hex,
+    motion:    pick(raw.motion,  ["smooth", "reduced"], DEF_UI.motion),
+    sideMini:  typeof raw.sideMini === "boolean" ? raw.sideMini : DEF_UI.sideMini
+  };
+}
+
+const getUI = () => sanitizeThemeObj(Object.assign({}, DEF_UI, load(UI_KEY, {}) || {}));
+const setUI = patch => {
+  const next = sanitizeThemeObj(Object.assign(getUI(), patch));
+  save(UI_KEY, next);
+  applyUI(next);
+  return next;
+};
+const getPresets = () => {
+  const arr = load(PRESETS_KEY, []);
+  return Array.isArray(arr) ? arr : [];
+};
+const savePresets = list => save(PRESETS_KEY, list);
+
+function ensureWebFont(fontId) {
+  const f = FONT_LIST.find(x => x.id === fontId);
+  if (!f || !f.gf || !navigator.onLine) return;
+  const id = "uh-gfont-" + f.id;
+  if (document.getElementById(id)) return;
+  const link = document.createElement("link");
+  link.id = id;
+  link.rel = "stylesheet";
+  link.href = `https://fonts.googleapis.com/css2?family=${f.gf}&display=swap`;
+  document.head.appendChild(link);
+}
+
+function applyCustomAccentVars(root, hex, isLight) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const d = c => Math.max(0, Math.round(c * 0.82));
+  const acc2 = "#" + [d(r), d(g), d(b)].map(v => v.toString(16).padStart(2, "0")).join("");
+  root.style.setProperty("--acc", hex);
+  root.style.setProperty("--acc2", acc2);
+  root.style.setProperty("--acc-glow", `rgba(${r}, ${g}, ${b}, ${isLight ? 0.22 : 0.28})`);
+  root.style.setProperty("--acc-soft", `rgba(${r}, ${g}, ${b}, ${isLight ? 0.11 : 0.14})`);
+}
+
+const sysLightMQ = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)");
+function resolvedTheme(pref) {
+  if (pref === "auto") return (sysLightMQ && sysLightMQ.matches) ? "light" : "dark";
+  return pref === "light" ? "light" : "dark";
+}
+
+function applyUI(u = getUI()) {
+  const root = document.documentElement;
+  const effTheme = resolvedTheme(u.theme);
+  root.setAttribute("data-uh-theme", effTheme);
+  root.setAttribute("data-uh-scale", u.scale || "sm");
+  root.setAttribute("data-uh-space", u.spacing || "compact");
+  root.setAttribute("data-uh-font", u.font || "system");
+  root.setAttribute("data-uh-accent", u.accent || "indigo");
+  root.setAttribute("data-uh-motion", u.motion || "smooth");
+  document.body.classList.toggle("uh-side-mini", !!u.sideMini);
+
+  if (u.accent === "custom" && /^#[0-9a-f]{6}$/i.test(u.customHex || "")) {
+    applyCustomAccentVars(root, u.customHex, effTheme === "light");
+  } else {
+    ["--acc", "--acc2", "--acc-glow", "--acc-soft"].forEach(k => root.style.removeProperty(k));
+  }
+  ensureWebFont(u.font);
+
+  const tc = document.querySelector('meta[name="theme-color"]');
+  if (tc) tc.setAttribute("content", effTheme === "light" ? "#f3f6fb" : "#070b14");
+  const cs = document.querySelector('meta[name="color-scheme"]');
+  if (cs) cs.setAttribute("content", effTheme);
+
+  const tb = $("#uh-themebtn");
+  if (tb) {
+    tb.innerHTML = effTheme === "light" ? "🌙" : "☀️";
+    tb.title = effTheme === "light" ? "Switch to Dark Mode" : "Switch to Light Mode";
+  }
+}
+if (sysLightMQ && sysLightMQ.addEventListener) {
+  sysLightMQ.addEventListener("change", () => { if (getUI().theme === "auto") applyUI(); });
+}
+window.addEventListener("online", () => ensureWebFont(getUI().font));
+applyUI();
+
+// ───────── Capture original view & bind implementations before wrapping ─────────
+const origV = {}, origB = {};
+["home", "tasks", "plan", "schedule", "semcal", "focus", "materials", "notes",
+ "analytics", "attendance", "sleep", "results", "coach", "people", "mail", "settings", "more"
+].forEach(k => {
+  if (typeof VIEWS[k] === "function") origV[k] = VIEWS[k];
+  if (typeof BIND[k] === "function") origB[k] = BIND[k];
+});
+
+// ───────── Crisp SVG Icons for Navigation ─────────
+const ICO = {
+  home:      '<svg class="ico" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>',
+  tasks:     '<svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="m8.5 12 2.3 2.3 4.7-4.8"/></svg>',
+  schedule:  '<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/></svg>',
+  focus:     '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9.5 2.5h5"/></svg>',
+  mail:      '<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>',
+  materials: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M8 7h8M8 11h6"/></svg>',
+  analytics: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  results:   '<svg class="ico" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M6 4h12v5a6 6 0 0 1-12 0z"/><path d="M6 6H3v2a3 3 0 0 0 3 3M18 6h3v2a3 3 0 0 1-3 3"/></svg>',
+  coach:     '<svg class="ico" viewBox="0 0 24 24"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9z"/></svg>',
+  people:    '<svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19.5a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14a4.5 4.5 0 0 1 4.5 4.5"/></svg>',
+  settings:  '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1z"/></svg>',
+  apps:      '<svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>',
+  collapse:  '<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>'
+};
+
+// Keep ROUTES labels clean & unified
+ROUTES.home      = [ICO.home,      "Home"];
+ROUTES.tasks     = [ICO.tasks,     "Tasks & Plan"];
+ROUTES.plan      = [ICO.tasks,     "Tasks & Plan"];
+ROUTES.schedule  = [ICO.schedule,  "Schedule"];
+ROUTES.semcal    = [ICO.schedule,  "Schedule"];
+ROUTES.focus     = [ICO.focus,     "Focus"];
+ROUTES.mail      = [ICO.mail,      "Mails"];
+ROUTES.materials = [ICO.materials, "Library"];
+ROUTES.notes     = [ICO.materials, "Library"];
+ROUTES.analytics = [ICO.analytics, "Insights"];
+ROUTES.attendance= [ICO.analytics, "Insights"];
+ROUTES.sleep     = [ICO.analytics, "Insights"];
+ROUTES.results   = [ICO.results,   "Results"];
+ROUTES.coach     = [ICO.coach,     "AI Coach"];
+ROUTES.people    = [ICO.people,    "People"];
+ROUTES.settings  = [ICO.settings,  "Settings"];
+
+// Map legacy routes to their primary hub nav item
+const HUB_PARENT = {
+  plan: "tasks",
+  semcal: "schedule",
+  notes: "materials",
+  attendance: "analytics",
+  sleep: "analytics"
+};
+const activeNavKey = r => HUB_PARENT[r] || r;
+
+// ───────── Grouped Sidebar + Floating Mobile Dock + Slide-Up Drawer ─────────
+const NAV_GROUPS = [
+  { label: "Workspace", items: ["home", "tasks", "schedule", "focus", "mail"] },
+  { label: "Study",     items: ["materials", "analytics", "results", "coach"] },
+  { label: "System",    items: ["people", "settings"] }
+];
+const DOCK_ITEMS = ["home", "tasks", "schedule", "focus"];
+const DRAWER_ITEMS = [
+  ["mail",      "Mails"],
+  ["materials", "Library"],
+  ["notes",     "Notes"],
+  ["analytics", "Insights"],
+  ["attendance","Attendance"],
+  ["sleep",     "Sleep"],
+  ["results",   "Results"],
+  ["coach",     "AI Coach"],
+  ["people",    "People"],
+  ["settings",  "Settings"]
+];
+
+function ensureShellEnhancements() {
+  // 1. Brand header with collapse button
+  const brand = $(".brand");
+  if (brand && !$("#uh-stog")) {
+    brand.innerHTML = `<img src="icons/icon-192.png" alt=""><span class="uh-btxt">UniHelp<span class="uh-bver">v12.0</span></span><button type="button" class="uh-stog" id="uh-stog" title="Toggle compact sidebar">${ICO.collapse}</button>`;
+    $("#uh-stog").onclick = () => setUI({ sideMini: !getUI().sideMini });
+  }
+
+  // 2. Top bar quick jump + 1-click theme switcher
+  const top = $(".top");
+  if (top && !$("#uh-cmdbtn")) {
+    const syncBtn = $("#syncbtn");
+    const cmdBtn = document.createElement("button");
+    cmdBtn.type = "button";
+    cmdBtn.id = "uh-cmdbtn";
+    cmdBtn.className = "uh-topbtn";
+    cmdBtn.title = "Quick jump (Ctrl+K)";
+    cmdBtn.innerHTML = `<span>⌘</span><span class="uh-hidem">Jump</span><kbd>Ctrl K</kbd>`;
+    cmdBtn.onclick = openCommandPalette;
+
+    const themeBtn = document.createElement("button");
+    themeBtn.type = "button";
+    themeBtn.id = "uh-themebtn";
+    themeBtn.className = "uh-topbtn ic-only";
+    const eff = resolvedTheme(getUI().theme);
+    themeBtn.innerHTML = eff === "light" ? "🌙" : "☀️";
+    themeBtn.title = eff === "light" ? "Switch to Dark Mode" : "Switch to Light Mode";
+    themeBtn.onclick = () => {
+      const next = resolvedTheme(getUI().theme) === "light" ? "dark" : "light";
+      setUI({ theme: next });
+      if (route() === "settings") { render.force = true; render(); }
+      toast(next === "light" ? "☀️ Light mode" : "🌙 Dark mode");
+    };
+
+    if (syncBtn) { top.insertBefore(themeBtn, syncBtn); top.insertBefore(cmdBtn, syncBtn); }
+    else { top.append(themeBtn, cmdBtn); }
+  }
+
+  // 3. Mobile slide-up App Launcher Drawer
+  if (!$("#uh-drawer")) {
+    const bg = document.createElement("div");
+    bg.id = "uh-drawer-bg";
+    const dr = document.createElement("div");
+    dr.id = "uh-drawer";
+    dr.setAttribute("role", "dialog");
+    dr.setAttribute("aria-label", "Apps menu");
+    document.body.append(bg, dr);
+    bg.onclick = () => toggleDrawer(false);
+  }
+}
+
+function toggleDrawer(open) {
+  const bg = $("#uh-drawer-bg"), dr = $("#uh-drawer"), btn = $("#uh-bmore");
+  if (!bg || !dr) return;
+  const next = open === undefined ? !dr.classList.contains("on") : !!open;
+  if (next) paintDrawer();
+  bg.classList.toggle("on", next);
+  dr.classList.toggle("on", next);
+  if (btn) btn.classList.toggle("on", next);
+}
+
+function paintDrawer() {
+  const dr = $("#uh-drawer"); if (!dr) return;
+  const r = route();
+  const mailCnt = ($("#mnb") && !$("#mnb").hidden) ? $("#mnb").textContent : "";
+  dr.innerHTML = `
+    <div class="uh-dhead">
+      <b>Apps &amp; Hubs</b>
+      <button type="button" class="btn sm" id="uh-dclose">✕ Close</button>
+    </div>
+    <div class="uh-dgrid">
+      ${DRAWER_ITEMS.map(([k, lbl]) => {
+        const ic = (ROUTES[k] && ROUTES[k][0]) || ICO[k] || "•";
+        const on = r === k || activeNavKey(r) === k;
+        const badge = k === "mail" && mailCnt ? `<span class="uh-nbadge">${esc(mailCnt)}</span>` : "";
+        return `<a class="uh-dtile ${on ? "on" : ""}" href="#${k}" data-uh-dgo="${k}">${badge}<span>${ic}</span><span>${esc(lbl)}</span></a>`;
+      }).join("")}
+    </div>`;
+  $("#uh-dclose").onclick = () => toggleDrawer(false);
+  $$("[data-uh-dgo]", dr).forEach(a => a.onclick = () => toggleDrawer(false));
+}
+
+function pendingTaskCount() {
+  try {
+    return rows("Main Table").filter(r => r.ID && !/done|complete|cancel/i.test(String(r.Status || ""))).length;
+  } catch { return 0; }
+}
+
+const _origBuildNav = buildNav;
+buildNav = () => {
+  ensureShellEnhancements();
+  const side = $("#sidenav");
+  if (side) {
+    const tkCnt = pendingTaskCount();
+    side.innerHTML = NAV_GROUPS.map((g, gi) => {
+      const links = g.items.filter(k => ROUTES[k]).map(k => {
+        const [ic, lbl] = ROUTES[k];
+        const extra = k === "mail"
+          ? `<span class="nbadge" id="mnb" hidden></span>`
+          : (k === "tasks" ? `<span class="uh-nbadge" id="uh-tkb" ${tkCnt ? "" : "hidden"}>${tkCnt > 99 ? "99+" : tkCnt}</span>` : "");
+        return `<a href="#${k}" data-r="${k}" title="${esc(lbl)}"><span class="ic">${ic}</span><span class="uh-nlbl">${esc(lbl)}</span>${extra}</a>`;
+      }).join("");
+      return `${gi ? '<div class="navsep"></div>' : ""}<div class="navh">${esc(g.label)}</div>${links}`;
+    }).join("");
+  }
+
+  const bnav = $("#bnav");
+  if (bnav) {
+    bnav.innerHTML = DOCK_ITEMS.map(k => {
+      const [ic, lbl] = ROUTES[k];
+      const shortLbl = k === "tasks" ? "Tasks" : lbl;
+      return `<a href="#${k}" data-r="${k}"><span class="ic">${ic}</span><span>${esc(shortLbl)}</span></a>`;
+    }).join("") + `<button type="button" id="uh-bmore" data-r="more"><span class="ic">${ICO.apps}</span><span>Apps</span></button>`;
+    $("#uh-bmore").onclick = () => toggleDrawer();
+  }
+};
+
+// Fallback #more route renders compact launcher grid directly
+VIEWS.more = () => `
+  <div class="card">
+    <h3>Apps &amp; Tools</h3>
+    <div class="uh-dgrid">
+      ${DRAWER_ITEMS.map(([k, lbl]) => {
+        const ic = (ROUTES[k] && ROUTES[k][0]) || "•";
+        return `<a class="uh-dtile" href="#${k}"><span>${ic}</span><span>${esc(lbl)}</span></a>`;
+      }).join("")}
+    </div>
+  </div>`;
+BIND.more = () => {};
+
+// ───────── Helper: Hub Tab Bar Renderer ─────────
+function hubBar(tabs, active) {
+  return `<div class="uh-hubbar" role="tablist">${tabs.map(t => `
+    <button type="button" class="uh-htab ${t.id === active ? "on" : ""}" data-uh-go="${t.id}" role="tab" aria-selected="${t.id === active}">
+      <span>${t.ic}</span><span>${esc(t.label)}</span>${t.cnt ? `<span class="uh-hcnt">${esc(t.cnt)}</span>` : ""}
+    </button>`).join("")}</div>`;
+}
+function bindHubBar() {
+  $$("[data-uh-go]").forEach(b => b.onclick = () => {
+    const dest = b.dataset.uhGo;
+    if (route() !== dest) location.hash = "#" + dest;
+  });
+}
+
+// ───────── Unified Hub 1: Tasks & Planner (#tasks, #plan) ─────────
+const TASK_TABS = [
+  { id: "tasks", ic: "✅", label: "Tasks & Deadlines" },
+  { id: "plan",  ic: "🧭", label: "Study Planner" }
+];
+if (origV.tasks) {
+  VIEWS.tasks = () => {
+    const cnt = pendingTaskCount();
+    const tabs = TASK_TABS.map(t => t.id === "tasks" && cnt ? Object.assign({}, t, { cnt }) : t);
+    return hubBar(tabs, "tasks") + `<div class="uh-hub-body">${origV.tasks()}</div>`;
+  };
+  BIND.tasks = () => { bindHubBar(); if (origB.tasks) origB.tasks(); };
+}
+if (origV.plan) {
+  VIEWS.plan = () => hubBar(TASK_TABS, "plan") + `<div class="uh-hub-body">${origV.plan()}</div>`;
+  BIND.plan = () => { bindHubBar(); if (origB.plan) origB.plan(); };
+}
+
+// ───────── Unified Hub 2: Schedule & Semester Calendar (#schedule, #semcal) ─────────
+const SCHED_TABS = [
+  { id: "schedule", ic: "📅", label: "Timetable" },
+  { id: "semcal",   ic: "📆", label: "Semester Calendar" }
+];
+if (origV.schedule) {
+  VIEWS.schedule = () => hubBar(SCHED_TABS, "schedule") + `<div class="uh-hub-body">${origV.schedule()}</div>`;
+  BIND.schedule = () => { bindHubBar(); if (origB.schedule) origB.schedule(); };
+}
+if (origV.semcal) {
+  VIEWS.semcal = () => hubBar(SCHED_TABS, "semcal") + `<div class="uh-hub-body">${origV.semcal()}</div>`;
+  BIND.semcal = () => { bindHubBar(); if (origB.semcal) origB.semcal(); };
+}
+
+// ───────── Unified Hub 3: Library — Materials & Notes (#materials, #notes) ─────────
+const LIB_TABS = [
+  { id: "materials", ic: "📚", label: "Materials" },
+  { id: "notes",     ic: "🗒", label: "Notes" }
+];
+if (origV.materials) {
+  VIEWS.materials = () => hubBar(LIB_TABS, "materials") + `<div class="uh-hub-body">${origV.materials()}</div>`;
+  BIND.materials = () => { bindHubBar(); if (origB.materials) origB.materials(); };
+}
+if (origV.notes) {
+  VIEWS.notes = () => hubBar(LIB_TABS, "notes") + `<div class="uh-hub-body">${origV.notes()}</div>`;
+  BIND.notes = () => { bindHubBar(); if (origB.notes) origB.notes(); };
+}
+
+// ───────── Unified Hub 4: Insights — Analytics, Attendance & Sleep ─────────
+const INS_TABS = [
+  { id: "analytics",  ic: "📊", label: "Analytics" },
+  { id: "attendance", ic: "🎓", label: "Attendance" },
+  { id: "sleep",      ic: "😴", label: "Sleep & Recovery" }
+];
+if (origV.analytics) {
+  VIEWS.analytics = () => hubBar(INS_TABS, "analytics") + `<div class="uh-hub-body">${origV.analytics()}</div>`;
+  BIND.analytics = () => { bindHubBar(); if (origB.analytics) origB.analytics(); };
+}
+if (origV.attendance) {
+  VIEWS.attendance = () => hubBar(INS_TABS, "attendance") + `<div class="uh-hub-body">${origV.attendance()}</div>`;
+  BIND.attendance = () => { bindHubBar(); if (origB.attendance) origB.attendance(); };
+}
+if (origV.sleep) {
+  VIEWS.sleep = () => hubBar(INS_TABS, "sleep") + `<div class="uh-hub-body">${origV.sleep()}</div>`;
+  BIND.sleep = () => { bindHubBar(); if (origB.sleep) origB.sleep(); };
+}
+
+// ───────── Dashboard (#home): Compact Quick Action Strip ─────────
+if (origV.home) {
+  VIEWS.home = () => {
+    const qbar = `<div class="uh-qbar">
+      <button type="button" class="uh-qbtn pri" id="uh-qtask">＋ Task</button>
+      <button type="button" class="uh-qbtn" id="uh-qnote">🗒 Note</button>
+      <a class="uh-qbtn" href="#focus">▶ Focus</a>
+      <a class="uh-qbtn" href="#plan">🧭 Plan</a>
+      <a class="uh-qbtn" href="#coach">✦ AI Coach</a>
+      <a class="uh-qbtn" href="#settings">⚙ Settings</a>
+    </div>`;
+    return qbar + origV.home();
+  };
+  BIND.home = () => {
+    if (origB.home) origB.home();
+    const bt = $("#uh-qtask");
+    if (bt) bt.onclick = () => {
+      if (typeof openTaskForm === "function") openTaskForm();
+      else location.hash = "#tasks";
+    };
+    const bn = $("#uh-qnote");
+    if (bn) bn.onclick = () => {
+      if (typeof openNoteForm === "function") openNoteForm();
+      else location.hash = "#notes";
+    };
+  };
+}
+
+// ───────── AI Coach (#coach): Remove duplicated inline AI Setup box -> Settings ─────────
+if (origV.coach) {
+  VIEWS.coach = () => {
+    const c = Object.assign({ key: "", model: "", autoModel: "", lang: "en" }, load("uh_ai", {}) || {});
+    const st = c.key
+      ? `<span class="pill ok">Gemini Active · ${esc(c.model || c.autoModel || "auto")}</span>`
+      : `<span class="pill warn">Smart Offline Mode</span>`;
+    const strip = `<div class="uh-aistrip">
+      <span>✦ <b>AI Coach</b></span>${st}
+      <span class="tiny">Lang: ${esc((c.lang || "en").toUpperCase())}</span>
+      <span class="sp"></span>
+      <a class="btn sm" href="#settings?tab=ai">⚙ AI &amp; Privacy Settings</a>
+    </div>`;
+    return strip + origV.coach();
+  };
+  BIND.coach = () => {
+    if (origB.coach) origB.coach();
+    // Hide the legacy inline AI setup card so all AI settings live in unified #settings?tab=ai
+    const keyInp = $("#aikey");
+    if (keyInp) {
+      const setupCard = keyInp.closest(".card");
+      if (setupCard) {
+        const parentGrid = setupCard.parentElement;
+        setupCard.remove();
+        if (parentGrid && parentGrid.classList.contains("g2")) {
+          parentGrid.classList.remove("g2");
+        }
+      }
+    }
+    // Also remove redundant "offline setup below" banner if present
+    $$("#view > .notice").forEach(n => {
+      if (/AI setup/i.test(n.textContent)) n.remove();
+    });
+  };
+}
+
+// ───────── Focus Studio (#focus): Redirect gear button to Unified Settings ─────────
+if (origB.focus) {
+  BIND.focus = () => {
+    origB.focus();
+    const cfgBtn = $("#fx2-cfg");
+    if (cfgBtn) {
+      cfgBtn.title = "Focus Settings (Unified Settings)";
+      cfgBtn.onclick = () => { location.hash = "#settings?tab=focus"; };
+    }
+  };
+}
+
+// ═════════════════════════ ONE UNIFIED SETTINGS PAGE ═════════════════════════
+const SET_TABS = [
+  { id: "appearance", ic: "🎨", label: "Appearance" },
+  { id: "sync",       ic: "☁️", label: "Sync & Cloud" },
+  { id: "semester",   ic: "📆", label: "Semester" },
+  { id: "focus",      ic: "🍅", label: "Focus & Timer" },
+  { id: "ai",         ic: "✦",  label: "AI & Privacy" },
+  { id: "notif",      ic: "🔔", label: "Notifications" },
+  { id: "security",   ic: "🔒", label: "Security & Data" }
+];
+
+function currentSetTab() {
+  const m = location.hash.match(/[?&]tab=([a-z]+)/i);
+  if (m && SET_TABS.some(t => t.id === m[1])) {
+    S.ui.setTab = m[1];
+    return m[1];
+  }
+  return S.ui.setTab || "appearance";
+}
+
+function buildPresetPayload(name, settings) {
+  return {
+    app: "UniHelp",
+    type: "theme-preset",
+    version: 1,
+    name: String(name || "Custom Theme").trim().slice(0, 48),
+    exportedAt: new Date().toISOString(),
+    settings: sanitizeThemeObj(settings)
+  };
+}
+
+function downloadJSON(obj, filename) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+function encodeShareCode(payload) {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  let bin = "";
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return "UH1:" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function parsePresetInput(raw) {
+  const txt = String(raw || "").trim();
+  if (!txt) throw new Error("Paste a JSON preset or UH1: share code first.");
+  let parsed;
+  if (txt.startsWith("UH1:")) {
+    const b64 = txt.slice(4).replace(/-/g, "+").replace(/_/g, "/");
+    const pad = b64 + "=".repeat((4 - b64.length % 4) % 4);
+    const bin = atob(pad);
+    const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } else {
+    parsed = JSON.parse(txt);
+  }
+  if (!parsed || typeof parsed !== "object") throw new Error("Invalid preset structure.");
+
+  if (parsed.type === "theme-bundle" && Array.isArray(parsed.presets)) {
+    const items = parsed.presets.map((p, idx) => ({
+      id: "p_" + Date.now() + "_" + idx,
+      name: String(p.name || `Imported #${idx + 1}`).trim().slice(0, 48),
+      settings: sanitizeThemeObj(p.settings || p)
+    }));
+    const active = parsed.active ? sanitizeThemeObj(parsed.active) : (items[0] ? items[0].settings : null);
+    return { kind: "bundle", items, active };
+  }
+
+  const src = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : parsed;
+  if (!("theme" in src || "scale" in src || "spacing" in src || "font" in src || "accent" in src)) {
+    throw new Error("No recognized UniHelp theme fields found.");
+  }
+  return {
+    kind: "single",
+    name: String(parsed.name || "Imported Preset").trim().slice(0, 48),
+    settings: sanitizeThemeObj(src)
+  };
+}
+
+function openPresetImportModal() {
+  $("#sheet").innerHTML = `
+    <h2>⬆ Import Theme Preset</h2>
+    <div class="uh-imp-drop">
+      <span class="small">Choose a <code>.json</code> preset file</span>
+      <label class="btn sm" style="cursor:pointer">Browse file<input type="file" id="uh-imp-file" accept=".json,application/json" hidden></label>
+    </div>
+    <label class="f"><span>Or paste JSON / <code>UH1:</code> share code</span>
+      <textarea id="uh-imp-txt" rows="5" placeholder='{"app":"UniHelp","type":"theme-preset",...} or UH1:...'></textarea>
+    </label>
+    <div id="uh-imp-st" class="uh-imp-status">Waiting for preset data…</div>
+    <label class="switch"><span>Apply theme immediately</span><input type="checkbox" id="uh-imp-apply" checked></label>
+    <label class="switch"><span>Save to My Presets</span><input type="checkbox" id="uh-imp-save" checked></label>
+    <div class="row wrap" style="margin-top:8px">
+      <button type="button" class="btn pri" id="uh-imp-go" disabled>Import Preset</button>
+      <button type="button" class="btn" id="uh-imp-cancel">Cancel</button>
+    </div>`;
+  $("#modal").classList.add("on");
+
+  let parsedRes = null;
+  const st = $("#uh-imp-st"), go = $("#uh-imp-go"), ta = $("#uh-imp-txt");
+
+  const validate = () => {
+    try {
+      parsedRes = parsePresetInput(ta.value);
+      st.className = "uh-imp-status ok";
+      if (parsedRes.kind === "bundle") {
+        st.textContent = `✓ Valid bundle detected: ${parsedRes.items.length} preset(s)`;
+      } else {
+        const s = parsedRes.settings;
+        st.textContent = `✓ "${parsedRes.name}" · ${s.theme} · ${s.font} · ${s.scale}/${s.spacing} · ${s.accent}`;
+      }
+      go.disabled = false;
+    } catch (err) {
+      parsedRes = null;
+      st.className = "uh-imp-status err";
+      st.textContent = ta.value.trim() ? "✕ " + err.message : "Waiting for preset data…";
+      go.disabled = true;
+    }
+  };
+
+  ta.oninput = validate;
+  $("#uh-imp-file").onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    ta.value = await f.text();
+    validate();
+  };
+  $("#uh-imp-cancel").onclick = closeModal;
+  go.onclick = () => {
+    if (!parsedRes) return;
+    const doApply = $("#uh-imp-apply").checked;
+    const doSave  = $("#uh-imp-save").checked;
+    if (doSave) {
+      const list = getPresets();
+      if (parsedRes.kind === "bundle") {
+        parsedRes.items.forEach(it => list.unshift(it));
+      } else {
+        list.unshift({ id: "p_" + Date.now(), name: parsedRes.name, settings: parsedRes.settings });
+      }
+      savePresets(list.slice(0, 24));
+    }
+    if (doApply) {
+      const target = parsedRes.kind === "bundle" ? parsedRes.active : parsedRes.settings;
+      if (target) setUI(target);
+    }
+    closeModal();
+    render.force = true; render();
+    toast(parsedRes.kind === "bundle" ? `Imported ${parsedRes.items.length} presets ✓` : `Imported "${parsedRes.name}" ✓`);
+  };
+}
+
+function accentHexFor(s) {
+  const map = { indigo: "#638dff", cyan: "#38bdf8", emerald: "#34d399", violet: "#a78bfa", coral: "#fb7185" };
+  return s.accent === "custom" ? (s.customHex || "#638dff") : (map[s.accent] || "#638dff");
+}
+
+function setAppearanceHTML() {
+  const u = getUI();
+  const eff = resolvedTheme(u.theme);
+  const themes = [
+    ["dark",  "🌙 Dark"],
+    ["light", "☀️ Light"],
+    ["auto",  "💻 System Auto"]
+  ];
+  const scales = [
+    ["xxs", "Ultra Small"],
+    ["xs",  "Extra Small"],
+    ["sm",  "Small (Default)"],
+    ["md",  "Balanced"]
+  ];
+  const spaces = [
+    ["tight",   "Tight"],
+    ["compact", "Compact (Default)"],
+    ["airy",    "Relaxed"]
+  ];
+  const accents = [
+    ["indigo",  "Indigo",  eff === "light" ? "#4f46e5" : "#638dff"],
+    ["cyan",    "Cyan",    eff === "light" ? "#0284c7" : "#38bdf8"],
+    ["emerald", "Emerald", eff === "light" ? "#059669" : "#34d399"],
+    ["violet",  "Violet",  eff === "light" ? "#7c3aed" : "#a78bfa"],
+    ["coral",   "Coral",   eff === "light" ? "#e11d48" : "#fb7185"]
+  ];
+  const saved = getPresets();
+  const allPresets = [...saved, ...STARTER_PRESETS];
+
+  return `<div class="card">
+    <div class="uh-set-head">
+      <h2>🎨 Theme, Font &amp; Compact Spacing</h2>
+      <span class="pill acc">${esc(eff.toUpperCase())} · ${esc(u.font)} · ${esc(u.scale.toUpperCase())}</span>
+    </div>
+
+    <label class="f"><span>Color Theme</span></label>
+    <div class="chips">
+      ${themes.map(([k, l]) => `<button type="button" class="chip ${u.theme === k ? "on" : ""}" data-uh-th="${k}">${l}</button>`).join("")}
+    </div>
+
+    <label class="f"><span>Font Family</span></label>
+    <div class="uh-font-grid">
+      ${FONT_LIST.map(f => `<button type="button" class="uh-fopt ${u.font === f.id ? "on" : ""}" data-uh-fn="${f.id}">
+        <span class="uh-faa" style="font-family:${esc(f.stack)}">Aa</span>
+        <span class="uh-fmeta"><b>${esc(f.name)}</b><small>${esc(f.tag)}</small></span>
+      </button>`).join("")}
+    </div>
+
+    <label class="f"><span>UI Text &amp; Control Size</span></label>
+    <div class="chips">
+      ${scales.map(([k, l]) => `<button type="button" class="chip ${u.scale === k ? "on" : ""}" data-uh-sc="${k}">${l}</button>`).join("")}
+    </div>
+
+    <label class="f"><span>Compact Spacing Rhythm</span></label>
+    <div class="chips">
+      ${spaces.map(([k, l]) => `<button type="button" class="chip ${u.spacing === k ? "on" : ""}" data-uh-sp="${k}">${l}</button>`).join("")}
+    </div>
+
+    <label class="f"><span>Accent Color</span></label>
+    <div class="uh-swatches">
+      ${accents.map(([k, l, hex]) => `<button type="button" class="uh-swatch ${u.accent === k ? "on" : ""}" data-uh-ac="${k}"><i style="background:${hex}"></i>${l}</button>`).join("")}
+      <label class="uh-swatch uh-color-pick ${u.accent === "custom" ? "on" : ""}" title="Pick custom hex accent">
+        <i id="uh-chex-dot" style="background:${esc(u.customHex || "#638dff")}"></i><span>Custom</span>
+        <input type="color" id="uh-chex" value="${esc(u.customHex || "#638dff")}">
+      </label>
+    </div>
+
+    <label class="switch"><span>Compact mini sidebar (Desktop)</span><input type="checkbox" id="uh-smini" ${u.sideMini ? "checked" : ""}></label>
+    <label class="switch"><span>Reduced animations</span><input type="checkbox" id="uh-sred" ${u.motion === "reduced" ? "checked" : ""}></label>
+
+    <div class="uh-prev-box">
+      <div class="row wrap"><span class="tiny" style="font-weight:700;text-transform:uppercase;letter-spacing:.05em">Live Density, Font &amp; Theme Preview</span><span class="sp"></span>
+        <button type="button" class="btn sm" id="uh-resetui">↺ Reset defaults</button></div>
+      <div class="uh-prev-row">
+        <div class="uh-prev-kpi"><b>92%</b><span>Attendance</span></div>
+        <div class="uh-prev-kpi"><b>4 / 6</b><span>Focus goal</span></div>
+        <div class="uh-prev-kpi"><span class="pill ok">Synced</span> <button type="button" class="btn pri sm" style="margin-top:4px">Action</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card uh-preset-card">
+    <div class="uh-set-head">
+      <h2>📦 Custom Theme Presets (Export / Import)</h2>
+      <span class="pill">${saved.length} saved</span>
+    </div>
+
+    <div class="uh-save-row">
+      <input type="text" id="uh-pname" placeholder="Name current look (e.g. Night Study)…">
+      <button type="button" class="btn pri sm" id="uh-psave">＋ Save Preset</button>
+    </div>
+
+    <div class="row wrap" style="margin-bottom:8px">
+      <button type="button" class="btn sm" id="uh-pexp">⬇ Export Current JSON</button>
+      <button type="button" class="btn sm" id="uh-pcopy">📋 Copy Share Code</button>
+      <button type="button" class="btn sm" id="uh-pimp">⬆ Import Preset</button>
+      ${saved.length ? `<button type="button" class="btn sm" id="uh-pexpall">📦 Export All (${saved.length})</button>` : ""}
+    </div>
+
+    <div class="uh-preset-list">
+      ${allPresets.map(p => {
+        const bg = p.settings.theme === "light" ? "#f3f6fb" : "#0b1120";
+        const acc = accentHexFor(p.settings);
+        return `<div class="uh-pitem">
+          <span class="uh-pdot" style="background:${bg};--p-acc:${acc}"></span>
+          <div class="uh-pmeta" data-uh-papply="${esc(p.id)}" title="Click to apply">
+            <b>${esc(p.name)}${p.builtin ? ' <span class="tiny">· Starter</span>' : ""}</b>
+            <small>${esc(p.settings.theme)} · ${esc(p.settings.font)} · ${esc(p.settings.scale)}/${esc(p.settings.spacing)}</small>
+          </div>
+          <div class="uh-pacts">
+            <button type="button" class="btn sm ic" data-uh-pdl="${esc(p.id)}" title="Export JSON">⬇</button>
+            ${p.builtin ? "" : `<button type="button" class="btn sm ic dan" data-uh-pdel="${esc(p.id)}" title="Delete preset">✕</button>`}
+          </div>
+        </div>`;
+      }).join("")}
+    </div>
+  </div>`;
+}
+
+function setSyncHTML() {
+  const s = S.settings, log = load(K.log, []);
+  return `<div class="card">
+    <div class="uh-set-head"><h2>☁️ Google Sheet &amp; Mail Connection</h2>
+      <span class="pill ${s.apiUrl && s.apiKey ? "ok" : "warn"}">${s.apiUrl && s.apiKey ? "Connected" : "Offline only"}</span></div>
+    <label class="f"><span>Apps Script Web App URL (ends with /exec)</span><input type="url" id="sUrl" value="${esc(s.apiUrl || "")}" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label class="f"><span>API Key (same as API_KEY in Apps Script)</span><input type="password" id="sKey" value="${esc(s.apiKey || "")}"></label>
+    <div class="row wrap">
+      <button type="button" class="btn pri" id="sSave">Save &amp; Sync</button>
+      <button type="button" class="btn" id="sTest">Test Connection</button>
+      <button type="button" class="btn" id="uh-syncnow">↻ Sync Now</button>
+    </div>
+    <div class="tiny" style="margin-top:9px">Last sync: ${s.lastSync ? esc(new Date(s.lastSync).toLocaleString()) : "never"} · Queued offline changes: ${S.outbox.length}${s.syncErr || S.syncErr ? `<br><span style="color:var(--bad)">Error: ${esc(S.syncErr)}</span>` : ""}</div>
+    ${log.length ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><h3>⚠️ Recent Sync Log</h3><div class="tiny" style="white-space:pre-wrap;max-height:130px;overflow:auto">${esc(log.slice(-10).join("\n"))}</div></div>` : ""}
+  </div>`;
+}
+
+function setSemesterHTML() {
+  const sem = rows("SemSettings")[0] || {}, at = rows("AtSettings")[0] || {};
+  const basic = `<div class="card" style="margin-bottom:10px">
+    <div class="uh-set-head"><h2>🏫 Active Semester</h2><span class="pill acc">${esc(currentSem() || "Not set")}</span></div>
+    <div class="fgrid">
+      <label class="f"><span>Current semester</span><select id="sSem">${semesters().map(x => `<option ${x === sem.Current_Semester ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+      <label class="f"><span>Semester start date</span><input type="date" id="sStart" value="${esc(at["Semester Start Date"] || "")}"></label>
+      <label class="f"><span>Skipped weeks</span><input type="number" id="sSkip" value="${esc(at["Skipped Weeks Count"] || 0)}" min="0"></label>
+    </div>
+    <button type="button" class="btn pri" id="sSemSave">Save Semester</button>
+  </div>`;
+  // Extract 14-week calendar & break weeks cards from origV.semcal (excluding its notifCard which lives in Notifications tab)
+  let calHTML = "";
+  if (origV.semcal) {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = origV.semcal();
+    tmp.querySelectorAll(".card").forEach(c => {
+      if (c.querySelector("[data-ntf]")) c.remove();
+    });
+    calHTML = tmp.innerHTML;
+  }
+  return basic + calHTML;
+}
+
+function setFocusHTML() {
+  const p = S.settings.pomo;
+  const themes = [
+    ["obsidian", "Obsidian"], ["botanical", "Botanical"], ["nordic", "Nordic"], ["amber", "Amber"], ["mono", "Mono"]
+  ];
+  return `<div class="card">
+    <div class="uh-set-head"><h2>🍅 Focus Studio &amp; Pomodoro</h2><a class="btn sm" href="#focus">Open Studio →</a></div>
+    <div class="fgrid">
+      <label class="f"><span>Focus (min)</span><input type="number" id="pF" value="${p.focus}" min="1" max="180"></label>
+      <label class="f"><span>Short break (min)</span><input type="number" id="pS" value="${p.short}" min="1" max="60"></label>
+      <label class="f"><span>Long break (min)</span><input type="number" id="pL" value="${p.long}" min="1" max="90"></label>
+      <label class="f"><span>Long break every</span><input type="number" id="pE" value="${p.longEvery}" min="2" max="10"></label>
+      <label class="f"><span>Daily goal (sessions)</span><input type="number" id="pG" value="${p.goal}" min="1" max="30"></label>
+      <label class="f"><span>Studio theme</span><select id="pTheme">${themes.map(([k, l]) => `<option value="${k}" ${(p.theme || "obsidian") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="f full"><span>Default visual mode</span><select id="pStyle"><option value="timer" ${(p.style || "timer") === "timer" ? "selected" : ""}>Classic Ring Timer</option><option value="plant" ${p.style === "plant" ? "selected" : ""}>Botanical Growing Plant</option></select></label>
+    </div>
+    ${[["pAB", "autoBreak", "Auto-start breaks"],
+       ["pAF", "autoFocus", "Auto-start next focus"],
+       ["pTG", "notifyTg", "Telegram notice when focus finishes"],
+       ["pCH", "chime", "Play completion chime"],
+       ["pWL", "wakeLock", "Keep screen awake while running"],
+       ["pHC", "hidePlantClock", "Hide countdown digits in Plant mode"]
+      ].map(([id, k, l]) => `<label class="switch"><span>${l}</span><input type="checkbox" id="${id}" ${p[k] ? "checked" : ""}></label>`).join("")}
+    <div class="row wrap" style="margin-top:8px"><button type="button" class="btn pri" id="pSave">Save Focus Settings</button></div>
+  </div>`;
+}
+
+function setAIHTML() {
+  const c = Object.assign({ key: "", model: "", autoModel: "", lang: "en", name: "Lahiru" }, load("uh_ai", {}) || {});
+  const v = Object.assign({ marks: true, wellbeing: true, contacts: false }, load("uh_ai_view", {}) || {});
+  return `<div class="grid g2">
+    <div class="card">
+      <div class="uh-set-head"><h2>✦ Gemini AI Coach</h2>
+        <span class="pill ${c.key ? "ok" : "warn"}">${c.key ? esc(c.model || (c.autoModel ? "auto: " + c.autoModel : "auto")) : "Offline mode"}</span></div>
+      <p class="tiny" style="margin:0 0 8px">Free API key from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com/app/apikey</a>. Stored only on this device.</p>
+      <label class="f"><span>Gemini API key</span><input type="password" id="uh-aikey" value="${esc(c.key)}" placeholder="AIza…" autocomplete="off"></label>
+      <div class="fgrid">
+        <label class="f"><span>Reply language</span><select id="uh-ailang">
+          <option value="en" ${c.lang === "en" ? "selected" : ""}>English</option>
+          <option value="si" ${c.lang === "si" ? "selected" : ""}>සිංහල</option>
+          <option value="mix" ${c.lang === "mix" ? "selected" : ""}>Singlish</option>
+        </select></label>
+        <label class="f"><span>Your name</span><input type="text" id="uh-ainame" value="${esc(c.name || "")}"></label>
+      </div>
+      <label class="f"><span>Model (empty = automatic)</span><input type="text" id="uh-aimodel" value="${esc(c.model || "")}" placeholder="auto (recommended)"></label>
+      <div class="row wrap">
+        <button type="button" class="btn pri" id="uh-aisave">Save AI Settings</button>
+        <button type="button" class="btn" id="uh-aitest">Test Key</button>
+        ${c.key ? `<button type="button" class="btn dan" id="uh-aidel">Remove Key</button>` : ""}
+      </div>
+    </div>
+    <div class="card">
+      <div class="uh-set-head"><h2>🛡 AI Data Privacy</h2></div>
+      <p class="tiny" style="margin:0 0 8px">Choose which personal sections AI Coach and Quick Chat are allowed to read when answering questions.</p>
+      <label class="switch"><span>Share Marks &amp; GPA</span><input type="checkbox" data-uh-aiv="marks" ${v.marks ? "checked" : ""}></label>
+      <label class="switch"><span>Share Sleep &amp; Wellbeing logs</span><input type="checkbox" data-uh-aiv="wellbeing" ${v.wellbeing ? "checked" : ""}></label>
+      <label class="switch"><span>Share Lecturer Emails &amp; Contacts</span><input type="checkbox" data-uh-aiv="contacts" ${v.contacts ? "checked" : ""}></label>
+    </div>
+  </div>`;
+}
+
+function setNotifHTML() {
+  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  let ntfCard = "";
+  if (origV.semcal) {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = origV.semcal();
+    const found = [...tmp.querySelectorAll(".card")].find(c => c.querySelector("[data-ntf]"));
+    if (found) ntfCard = found.outerHTML;
+  }
+  if (!ntfCard) {
+    ntfCard = `<div class="card">
+      <div class="uh-set-head"><h2>🔔 Device Notifications</h2><span class="pill ${perm === "granted" ? "ok" : "warn"}">${esc(perm)}</span></div>
+      <p class="small muted">Allow browser notifications for Focus timer alerts and class reminders.</p>
+      <button type="button" class="btn pri" id="sNotif">${perm === "granted" ? "✅ Notifications enabled" : "Enable notifications"}</button>
+    </div>`;
+  }
+  return ntfCard;
+}
+
+function setSecurityHTML() {
+  const t = load("uh_trash", []).slice(0, 12);
+  return `<div class="grid g2">
+    <div class="card">
+      <div class="uh-set-head"><h2>🔒 PIN Protection &amp; Backup</h2></div>
+      <p class="tiny" style="margin:0 0 8px">PIN guards Google Sheet sync, semester changes, subjects, lecturers, and data resets.</p>
+      <div class="row wrap" style="margin-bottom:10px">
+        <button type="button" class="btn pri" id="pinSet">${S.settings.pin ? "Change PIN" : "Set PIN"}</button>
+        <button type="button" class="btn" id="pinLock">🔒 Lock Now</button>
+      </div>
+      <h3 style="margin-top:12px">💾 Backup &amp; Cache</h3>
+      <div class="row wrap">
+        <button type="button" class="btn" id="sExp">Export JSON Backup</button>
+        <button type="button" class="btn dan" id="sReset">Clear Local Data</button>
+      </div>
+      <div class="tiny" style="margin-top:10px">UniHelp v12.0 · Offline-first PWA · All personal data stays in your browser &amp; Google Sheet.</div>
+    </div>
+    <div class="card">
+      <div class="uh-set-head"><h2>♻️ Protected Change History</h2><span class="pill">${t.length}</span></div>
+      ${t.length ? t.map((x, i) => `<div class="item">
+        <div class="bd">
+          <div class="tt">${esc((x.row && (x.row.SubjectName || x.row.Name || x.row.Current_Semester)) || x.id)}</div>
+          <div class="mt">${esc(x.sheet)} · ${esc(x.action)} · ${esc(new Date(x.ts).toLocaleString())}</div>
+        </div>
+        <div class="acts"><button type="button" class="btn sm" data-restore="${i}">Restore</button></div>
+      </div>`).join("") : `<div class="empty">No protected changes recorded yet</div>`}
+    </div>
+  </div>`;
+}
+
+VIEWS.settings = () => {
+  const tab = currentSetTab();
+  let pane = "";
+  if (tab === "appearance") pane = setAppearanceHTML();
+  else if (tab === "sync") pane = setSyncHTML();
+  else if (tab === "semester") pane = setSemesterHTML();
+  else if (tab === "focus") pane = setFocusHTML();
+  else if (tab === "ai") pane = setAIHTML();
+  else if (tab === "notif") pane = setNotifHTML();
+  else if (tab === "security") pane = setSecurityHTML();
+
+  return `<div class="uh-set-wrap">
+    <nav class="uh-set-nav" aria-label="Settings sections">
+      ${SET_TABS.map(t => `<button type="button" class="uh-stab ${t.id === tab ? "on" : ""}" data-uh-stab="${t.id}"><span class="uh-sic">${t.ic}</span><span>${esc(t.label)}</span></button>`).join("")}
+    </nav>
+    <div class="uh-set-pane">${pane}</div>
+  </div>`;
+};
+
+BIND.settings = () => {
+  $$("[data-uh-stab]").forEach(b => b.onclick = () => {
+    S.ui.setTab = b.dataset.uhStab;
+    history.replaceState(null, "", "#settings?tab=" + b.dataset.uhStab);
+    render.force = true; render();
+  });
+
+  // Appearance bindings
+  $$("[data-uh-th]").forEach(b => b.onclick = () => { setUI({ theme: b.dataset.uhTh }); render.force = true; render(); toast("Theme updated ✓"); });
+  $$("[data-uh-fn]").forEach(b => b.onclick = () => { setUI({ font: b.dataset.uhFn }); render.force = true; render(); toast("Font updated ✓"); });
+  $$("[data-uh-sc]").forEach(b => b.onclick = () => { setUI({ scale: b.dataset.uhSc }); render.force = true; render(); toast("Size updated ✓"); });
+  $$("[data-uh-sp]").forEach(b => b.onclick = () => { setUI({ spacing: b.dataset.uhSp }); render.force = true; render(); toast("Spacing updated ✓"); });
+  $$("[data-uh-ac]").forEach(b => b.onclick = () => { setUI({ accent: b.dataset.uhAc }); render.force = true; render(); });
+  if ($("#uh-chex")) {
+    $("#uh-chex").oninput = e => {
+      setUI({ accent: "custom", customHex: e.target.value });
+      const dot = $("#uh-chex-dot");
+      if (dot) dot.style.background = e.target.value;
+    };
+    $("#uh-chex").onchange = () => { render.force = true; render(); toast("Custom accent applied ✓"); };
+  }
+  if ($("#uh-smini")) $("#uh-smini").onchange = e => setUI({ sideMini: e.target.checked });
+  if ($("#uh-sred"))  $("#uh-sred").onchange  = e => setUI({ motion: e.target.checked ? "reduced" : "smooth" });
+  if ($("#uh-resetui")) $("#uh-resetui").onclick = () => { setUI(DEF_UI); render.force = true; render(); toast("Appearance reset ✓"); };
+
+  // Theme Preset Save / Apply / Export / Copy / Import bindings
+  if ($("#uh-psave")) $("#uh-psave").onclick = () => {
+    const inp = $("#uh-pname");
+    const name = (inp.value || "").trim() || `Preset ${getPresets().length + 1}`;
+    const list = getPresets();
+    list.unshift({ id: "p_" + Date.now(), name: name.slice(0, 48), settings: getUI() });
+    savePresets(list.slice(0, 24));
+    toast(`Saved "${name}" ✓`);
+    render.force = true; render();
+  };
+  if ($("#uh-pexp")) $("#uh-pexp").onclick = () => {
+    const name = ($("#uh-pname") && $("#uh-pname").value.trim()) || "unihelp-custom";
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "custom";
+    downloadJSON(buildPresetPayload(name, getUI()), `unihelp-theme-${slug}.json`);
+    toast("Preset JSON exported ✓");
+  };
+  if ($("#uh-pexpall")) $("#uh-pexpall").onclick = () => {
+    downloadJSON({
+      app: "UniHelp", type: "theme-bundle", version: 1,
+      exportedAt: new Date().toISOString(), active: getUI(), presets: getPresets()
+    }, `unihelp-themes-${todayStr()}.json`);
+    toast("All presets exported ✓");
+  };
+  if ($("#uh-pcopy")) $("#uh-pcopy").onclick = async () => {
+    const name = ($("#uh-pname") && $("#uh-pname").value.trim()) || "UniHelp Theme";
+    const code = encodeShareCode(buildPresetPayload(name, getUI()));
+    try {
+      await navigator.clipboard.writeText(code);
+      toast("Share code copied ✓");
+    } catch {
+      $("#sheet").innerHTML = `<h2>📋 Share Theme Code</h2><textarea rows="4" id="uh-cptxt" readonly>${esc(code)}</textarea><div class="row" style="margin-top:8px"><button type="button" class="btn pri" id="uh-cpdone">Done</button></div>`;
+      $("#modal").classList.add("on");
+      if ($("#uh-cptxt")) $("#uh-cptxt").onclick = function () { this.select(); };
+      if ($("#uh-cpdone")) $("#uh-cpdone").onclick = closeModal;
+    }
+  };
+  if ($("#uh-pimp")) $("#uh-pimp").onclick = openPresetImportModal;
+
+  const findPresetById = id => [...getPresets(), ...STARTER_PRESETS].find(p => p.id === id);
+  $$("[data-uh-papply]").forEach(el => el.onclick = () => {
+    const p = findPresetById(el.dataset.uhPapply);
+    if (!p) return;
+    setUI(p.settings);
+    render.force = true; render();
+    toast(`Applied "${p.name}" ✓`);
+  });
+  $$("[data-uh-pdl]").forEach(b => b.onclick = () => {
+    const p = findPresetById(b.dataset.uhPdl);
+    if (!p) return;
+    const slug = p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "preset";
+    downloadJSON(buildPresetPayload(p.name, p.settings), `unihelp-theme-${slug}.json`);
+    toast(`Exported "${p.name}" ✓`);
+  });
+  $$("[data-uh-pdel]").forEach(b => b.onclick = () => {
+    savePresets(getPresets().filter(p => p.id !== b.dataset.uhPdel));
+    render.force = true; render();
+    toast("Preset deleted");
+  });
+
+  // Sync bindings (PIN guarded)
+  if ($("#sSave")) $("#sSave").onclick = async () => {
+    const u = $("#sUrl").value.trim(), k = $("#sKey").value.trim();
+    if (S.settings.apiUrl && (u !== S.settings.apiUrl || k !== S.settings.apiKey) && !(await guard("Changing the Google connection"))) return;
+    S.settings.apiUrl = u; S.settings.apiKey = k; persistSettings(); sync(true);
+  };
+  if ($("#sTest")) $("#sTest").onclick = async () => {
+    const url = $("#sUrl").value.trim();
+    if (!url) return toast("Paste the URL first");
+    try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "action=ping"); const j = await r.json(); toast(j.ok ? "✅ Connected to UniHelp v" + j.version : "Server replied but not OK"); }
+    catch (e) { toast("❌ Can't reach it: " + e.message); }
+  };
+  if ($("#uh-syncnow")) $("#uh-syncnow").onclick = () => sync(true);
+
+  // Semester bindings (PIN guarded)
+  if ($("#sSemSave")) $("#sSemSave").onclick = async () => {
+    const sem = $("#sSem").value, st = $("#sStart").value, sk = Number($("#sSkip").value) || 0;
+    if (!(await guard("Changing semester settings"))) return;
+    const a = rows("SemSettings")[0], b = rows("AtSettings")[0];
+    upsert("SemSettings", { ID: a ? a.ID : 1, Current_Semester: sem, Semester_Status: "Active" });
+    upsert("AtSettings", { ID: b ? b.ID : 1, "Semester Start Date": st, "Skipped Weeks Count": sk });
+    toast("Semester saved ✓");
+  };
+
+  // Focus bindings
+  if ($("#pSave")) $("#pSave").onclick = () => {
+    const p = S.settings.pomo, n = (id, d) => Math.max(1, Number($(id).value) || d);
+    Object.assign(p, {
+      focus: n("#pF", 25), short: n("#pS", 5), long: n("#pL", 15),
+      longEvery: Math.max(2, n("#pE", 4)), goal: n("#pG", 8),
+      theme: $("#pTheme").value || "obsidian",
+      style: $("#pStyle").value || "timer",
+      autoBreak: $("#pAB").checked, autoFocus: $("#pAF").checked,
+      notifyTg: $("#pTG").checked, chime: $("#pCH").checked,
+      wakeLock: $("#pWL").checked, hidePlantClock: $("#pHC").checked
+    });
+    persistSettings();
+    if (!T.st.running) T.reset();
+    toast("Focus settings saved ✓");
+  };
+
+  // AI & Privacy bindings
+  if ($("#uh-aisave")) {
+    const grabAI = () => ({
+      key: $("#uh-aikey").value.trim(),
+      lang: $("#uh-ailang").value,
+      name: $("#uh-ainame").value.trim() || "Student",
+      model: $("#uh-aimodel").value.trim()
+    });
+    $("#uh-aisave").onclick = () => {
+      const old = load("uh_ai", {}) || {}, o = grabAI();
+      if (o.key !== old.key) save("uh_ai_daily", null);
+      save("uh_ai", Object.assign({ v: 2, autoModel: "" }, old, o));
+      toast("AI settings saved ✓");
+      render.force = true; render();
+    };
+    $("#uh-aitest").onclick = async () => {
+      const old = load("uh_ai", {}) || {}, o = grabAI();
+      save("uh_ai", Object.assign({ v: 2, autoModel: "" }, old, o));
+      if (!o.key) return toast("Paste your Gemini API key first");
+      toast("Testing Gemini key…");
+      try {
+        const m = o.model || o.autoModel || "gemini-2.5-flash-lite";
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(o.key)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Reply OK" }] }], generationConfig: { maxOutputTokens: 16 } })
+        });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        toast("✅ Gemini key working (" + m + ")");
+      } catch (e) { toast("❌ Key test failed: " + e.message); }
+    };
+    if ($("#uh-aidel")) $("#uh-aidel").onclick = () => {
+      if (!confirm("Remove the Gemini API key from this device?")) return;
+      const old = load("uh_ai", {}) || {};
+      save("uh_ai", Object.assign(old, { key: "", model: "", autoModel: "" }));
+      save("uh_ai_models", null); save("uh_ai_daily", null);
+      toast("Key removed"); render.force = true; render();
+    };
+  }
+  $$("[data-uh-aiv]").forEach(ch => ch.onchange = () => {
+    const v = Object.assign({ marks: true, wellbeing: true, contacts: false }, load("uh_ai_view", {}) || {});
+    v[ch.dataset.uhAiv] = ch.checked;
+    save("uh_ai_view", v);
+    toast("AI privacy updated ✓");
+  });
+
+  // Notifications fallback button
+  if ($("#sNotif")) $("#sNotif").onclick = async () => {
+    if (!("Notification" in window)) return toast("Not supported on this browser");
+    const r = await Notification.requestPermission();
+    toast(r === "granted" ? "Notifications enabled ✓" : "Permission denied");
+    render.force = true; render();
+  };
+
+  // Security & Data bindings
+  if ($("#pinLock")) $("#pinLock").onclick = () => { G.until = 0; toast("Locked 🔒"); };
+  if ($("#pinSet")) $("#pinSet").onclick = async () => {
+    if (S.settings.pin && !(await guard("Change PIN"))) return;
+    const p = await askPin("New PIN", "Choose a new 4–8 digit PIN.", true); if (!p) return;
+    S.settings.pin = { hash: await pinHash(p) }; persistSettings(); closeModal(); toast("PIN updated ✓"); render.force = true; render();
+  };
+  $$("[data-restore]").forEach(b => b.onclick = async () => {
+    if (!(await guard("Restore previous version"))) return;
+    const x = load("uh_trash", [])[Number(b.dataset.restore)]; if (!x) return;
+    closeModal(); upsert(x.sheet, x.row); toast("Restored ✓");
+  });
+  if ($("#sExp")) $("#sExp").onclick = () => {
+    const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), data: S.data, outbox: S.outbox }, null, 1)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `unihelp-backup-${todayStr()}.json`; a.click();
+  };
+  if ($("#sReset")) $("#sReset").onclick = async () => {
+    if (!(await guard("Clearing local data"))) return;
+    closeModal();
+    if (S.outbox.length && !confirm(`${S.outbox.length} unsynced changes will be LOST. Continue?`)) return;
+    if (!confirm("Clear all local data? (Your Google Sheet is not touched.)")) return;
+    localStorage.removeItem(K.data); localStorage.removeItem(K.outbox); S.data = {}; S.outbox = [];
+    render.force = true; render(); toast("Local data cleared — sync to reload");
+  };
+};
+
+// ───────── Quick Command Palette (Ctrl+K / ⌘K) ─────────
+function openCommandPalette() {
+  const actions = [
+    { ic: "🏠", name: "Home Dashboard",       run: () => location.hash = "#home" },
+    { ic: "✅", name: "Tasks & Deadlines",    run: () => location.hash = "#tasks" },
+    { ic: "🧭", name: "Study Planner",        run: () => location.hash = "#plan" },
+    { ic: "📅", name: "Timetable",            run: () => location.hash = "#schedule" },
+    { ic: "📆", name: "Semester Calendar",    run: () => location.hash = "#semcal" },
+    { ic: "🍅", name: "Focus Studio",         run: () => location.hash = "#focus" },
+    { ic: "✉️", name: "Mails",                run: () => location.hash = "#mail" },
+    { ic: "📚", name: "Library · Materials",  run: () => location.hash = "#materials" },
+    { ic: "🗒", name: "Library · Notes",      run: () => location.hash = "#notes" },
+    { ic: "📊", name: "Insights · Analytics", run: () => location.hash = "#analytics" },
+    { ic: "🎓", name: "Insights · Attendance",run: () => location.hash = "#attendance" },
+    { ic: "😴", name: "Insights · Sleep",     run: () => location.hash = "#sleep" },
+    { ic: "🏆", name: "Results & GPA",        run: () => location.hash = "#results" },
+    { ic: "✦",  name: "AI Coach",             run: () => location.hash = "#coach" },
+    { ic: "👨‍🏫", name: "Subjects & Lecturers", run: () => location.hash = "#people" },
+    { ic: "⚙️", name: "Settings (Unified)",   run: () => location.hash = "#settings" },
+    { ic: "🎨", name: "Settings · Appearance",run: () => location.hash = "#settings?tab=appearance" },
+    { ic: "✦",  name: "Settings · AI & Privacy", run: () => location.hash = "#settings?tab=ai" },
+    { ic: "📦", name: "Import Theme Preset",  run: () => openPresetImportModal() },
+    { ic: "☀️", name: "Toggle Light / Dark Mode", run: () => { const n = resolvedTheme(getUI().theme) === "light" ? "dark" : "light"; setUI({ theme: n }); toast(n === "light" ? "☀️ Light mode" : "🌙 Dark mode"); } },
+    { ic: "↻",  name: "Sync Google Sheet Now",run: () => sync(true) },
+    { ic: "⏯",  name: "Start / Pause Focus Timer", run: () => { T.toggle(); toast(T.st.running ? "Focus running ▶" : "Focus paused ⏸"); } }
+  ];
+  $("#sheet").innerHTML = `
+    <h2>⌘ Quick Jump</h2>
+    <input type="search" id="uh-cmdq" placeholder="Type a page or action…" autocomplete="off" style="margin-bottom:8px">
+    <div id="uh-cmdlist" style="max-height:52vh;overflow:auto"></div>`;
+  $("#modal").classList.add("on");
+  const draw = q => {
+    const f = q.trim().toLowerCase();
+    const list = actions.filter(a => !f || a.name.toLowerCase().includes(f));
+    $("#uh-cmdlist").innerHTML = list.map((a, i) => `<div class="item" data-cmd="${i}" style="cursor:pointer;padding:6px 4px"><div class="em">${a.ic}</div><div class="bd"><div class="tt">${esc(a.name)}</div></div></div>`).join("") || `<div class="empty">No matching command</div>`;
+    $$("[data-cmd]", $("#uh-cmdlist")).forEach(el => el.onclick = () => {
+      const it = list[Number(el.dataset.cmd)];
+      closeModal();
+      if (it) it.run();
+    });
+  };
+  draw("");
+  const inp = $("#uh-cmdq");
+  inp.oninput = e => draw(e.target.value);
+  inp.onkeydown = e => {
+    if (e.key === "Enter") { const first = $("[data-cmd]", $("#uh-cmdlist")); if (first) first.click(); }
+  };
+  setTimeout(() => inp.focus(), 30);
+}
+
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault(); openCommandPalette();
+  } else if (e.key === "Escape") {
+    toggleDrawer(false);
+  }
+});
+
+// ───────── Render Hook: Active Hub Highlight, Badge Sync & Smooth Transitions ─────────
+let lastModernRoute = "";
+const _modRender = render;
+render = function () {
+  _modRender.apply(this, arguments);
+  const r = ROUTES[route()] ? route() : "home";
+  const parent = activeNavKey(r);
+
+  // Sync active highlight on grouped sidebar & mobile dock
+  $$("#sidenav [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === parent));
+  const inDock = DOCK_ITEMS.includes(parent);
+  $$("#bnav [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === parent || (!inDock && a.dataset.r === "more")));
+
+  // Update pending task badge
+  const tkb = $("#uh-tkb");
+  if (tkb) {
+    const n = pendingTaskCount();
+    tkb.hidden = !n;
+    tkb.textContent = n > 99 ? "99+" : n;
+  }
+
+  // Smooth route entrance transition
+  const v = $("#view");
+  if (v && r !== lastModernRoute) {
+    lastModernRoute = r;
+    v.classList.remove("uh-enter");
+    void v.offsetWidth;
+    v.classList.add("uh-enter");
+  }
+};
+render.force = _modRender.force;
+
+// Initialize upgraded navigation and render
+buildNav();
+render.force = true;
+render();
 })();
