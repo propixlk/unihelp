@@ -227,6 +227,43 @@ function queue(op) {
 const upsert = (sheet, row) => { snapBefore(sheet, row[ID_FIELD[sheet]], "edit"); queue({ type: "upsert", sheet, row }); };
 const del = (sheet, id) => { snapBefore(sheet, id, "delete"); queue({ type: "delete", sheet, id }); };
 
+// ── Apps Script transport: one retry (cold starts), JSON-safe parsing, and a clear reason when it fails ──
+const _sleep = ms => new Promise(r => setTimeout(r, ms));
+class GasHtmlError extends Error { constructor(snip) { super("Google sent a web page instead of data"); this.name = "GasHtmlError"; this.snip = snip; } }
+async function gasPost(url, payload) {
+  let last;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const res = await fetch(url, { method: "POST", redirect: "follow", cache: "no-store",
+        headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
+      const txt = await res.text();
+      try { return JSON.parse(txt); }
+      catch { throw new GasHtmlError(String(txt).replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160)); }
+    } catch (e) {
+      last = e;
+      if (!(e instanceof TypeError) || !navigator.onLine) throw e;   // only a network-level failure is worth retrying
+      await _sleep(1500);
+    }
+  }
+  throw last;
+}
+async function gasPing(url) {
+  try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "action=ping", { redirect: "follow", cache: "no-store" }); const j = JSON.parse(await r.text()); return j && j.ok ? j : null; }
+  catch { return null; }
+}
+async function gasExplain(e, url) {
+  const fix = "In Apps Script: run setupTriggers() once and click Allow, then Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy.";
+  if (e instanceof GasHtmlError)
+    return "Google returned an error page" + (e.snip ? " (“" + e.snip.slice(0, 110) + "”)" : "") + ". " + fix + " Also check: Execute as = Me, Who has access = Anyone.";
+  if (e instanceof TypeError) {
+    if (!/^https:\/\/script\.google(usercontent)?\.com\/(a\/[^/]+\/)?macros\/s\/[^/]+\/exec/.test(url || ""))
+      return "The Apps Script URL looks wrong — it must be the Web app URL ending in /exec (Deploy → Manage deployments).";
+    const ok = await gasPing(url);
+    return ok ? "Your script answers, but the sync request failed (timeout or missing permission). " + fix
+              : "Can't reach your Apps Script web app. Deploy it with Execute as = Me and Who has access = Anyone, then paste the new /exec URL in Settings. (" + fix + ")";
+  }
+  return e.message || String(e);
+}
 let _syncT;
 function syncSoon(ms = 1500) { clearTimeout(_syncT); _syncT = setTimeout(sync, ms); }
 
@@ -238,10 +275,7 @@ async function sync(manual) {
   S.syncing = true; S.syncErr = ""; updSync();
   const sent = S.outbox.slice();
   try {
-    const res = await fetch(st.apiUrl, { method: "POST", redirect: "follow",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ key: st.apiKey, ops: sent, pull: true }) });
-    const j = await res.json();
+    const j = await gasPost(st.apiUrl, { key: st.apiKey, ops: sent, pull: true });
     if (!j.ok) throw new Error(j.error || "Server error");
     const okIds = new Set(), failed = {};
     (j.results || []).forEach(r => r.ok ? okIds.add(r.opId) : (failed[r.opId] = r.error));
@@ -257,7 +291,7 @@ async function sync(manual) {
     flushSave(); persistSettings();
     if (manual) toast("Synced ✓");
   } catch (e) {
-    S.syncErr = (e instanceof TypeError) ? "Google did not answer with JSON (Apps Script error or access). Open your URL + ?action=ping in a browser tab, and check Apps Script → Executions." : (e.message || String(e));
+    S.syncErr = await gasExplain(e, st.apiUrl);
     if (manual) toast("Sync failed: " + S.syncErr);
   } finally {
     S.syncing = false; updSync(); render();
@@ -1232,8 +1266,8 @@ BIND.settings = () => {
   $("#sTest").onclick = async () => {
     const url = $("#sUrl").value.trim();
     if (!url) return toast("Paste the URL first");
-    try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "action=ping"); const j = await r.json(); toast(j.ok ? "✅ Connected to UniHelp v" + j.version : "Server replied but not OK"); }
-    catch (e) { toast("❌ Can't reach it: " + e.message); }
+    const j = await gasPing(url);
+    toast(j ? "✅ Connected to UniHelp v" + j.version : "❌ Can't reach it — deploy as Execute as: Me, Access: Anyone, and use the /exec URL");
   };
   $("#sSemSave").onclick = () => {
     const sm = rows("SemSettings")[0], at = rows("AtSettings")[0];
@@ -9042,8 +9076,8 @@ BIND.settings = () => {
   if ($("#sTest")) $("#sTest").onclick = async () => {
     const url = $("#sUrl").value.trim();
     if (!url) return toast("Paste the URL first");
-    try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "action=ping"); const j = await r.json(); toast(j.ok ? "✅ Connected to UniHelp v" + j.version : "Server replied but not OK"); }
-    catch (e) { toast("❌ Can't reach it: " + e.message); }
+    const j = await gasPing(url);
+    toast(j ? "✅ Connected to UniHelp v" + j.version : "❌ Can't reach it — deploy as Execute as: Me, Access: Anyone, and use the /exec URL");
   };
   if ($("#uh-syncnow")) $("#uh-syncnow").onclick = () => sync(true);
 
