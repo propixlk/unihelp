@@ -34,7 +34,7 @@ const persistSettings = () => save(K.settings, S.settings);
 
 const ID_FIELD = { "Main Table": "ID", "Subject": "SubjectCode", "Teacher": "ID", "Timetable": "ID", "ExtraLec": "ID",
   "Attendance": "Attendance ID", "Results": "Result ID", "Study_Materials": "Material_ID", "AtSettings": "ID",
-  "SemSettings": "ID", "Quick Note": "ID", "Pomodoro": "ID" };
+  "SemSettings": "ID", "Quick Note": "ID", "Pomodoro": "ID", "Assessment Results": "ID" };
 
 // ───────────────────────── utils ─────────────────────────
 const $ = (s, r = document) => r.querySelector(s);
@@ -614,6 +614,34 @@ BIND.attendance = () => {
 };
 
 // ── Results
+const ASSESS_CATS = ["Mid Semester Exam", "Viva", "Presentation", "Assignment", "Other"];
+const assessRows = () => rows("Assessment Results").filter(r => r.ID);
+const assessScore = r => String(r.Score ?? "") === "" ? "" : `${r.Score}${String(r["Max Score"] ?? "") === "" ? "" : "/" + r["Max Score"]}`;
+function assessCard() {
+  const list = assessRows().sort((a, b) => String(b.Date || "").localeCompare(String(a.Date || "")));
+  const cats = [...new Set([...ASSESS_CATS, ...list.map(r => r.Category || "Other")])];
+  return `<div class="card" style="margin-top:16px"><h3>📝 Other results<span class="sp"></span><button class="btn sm" id="asadd">＋ Add</button></h3>
+    <div class="tiny">Does not affect GPA</div>${cats.map(c => {
+      const items = list.filter(r => (r.Category || "Other") === c);
+      return items.length ? `<h3>${esc(c)}</h3>${items.map(r => `<div class="item" data-as="${esc(r.ID)}" style="cursor:pointer">
+        <div class="countbox"><b>${esc(r.Grade || (Number(r["Max Score"]) > 0 && String(r.Score ?? "") !== "" ? Math.round(r.Score / r["Max Score"] * 100) + "%" : String(r.Score ?? "") || "—"))}</b><span>${esc(assessScore(r))}</span></div>
+        <div class="bd"><div class="tt">${esc(r.Title || c)}</div><div class="mt">${esc([r["Subject Name"] || subjName(r["Subject Code"]), String(r.Date || "").slice(0, 10), r.Semester, r.Note].filter(Boolean).join(" · "))}</div></div></div>`).join("")}` : "";
+    }).join("") || `<div class="empty">Nothing added yet</div>`}</div>`;
+}
+function openAssessForm(row) {
+  openForm({ title: row ? "Edit assessment result" : "Add assessment result", sheet: "Assessment Results", row, fields: [
+    { k: "Category", type: "select", options: ASSESS_CATS, def: "Mid Semester Exam", full: true },
+    { k: "Subject Code", type: "select", options: () => subjOptions(), full: true,
+      onChange: f => { const code = f.elements["Subject Code"].value; f.elements["Subject Name"].value = subjName(code); const s = subjMap()[code.toUpperCase()]; if (s) f.elements.Semester.value = s.Semester; } },
+    { k: "Subject Name", full: true },
+    { k: "Title", full: true },
+    { k: "Score", type: "number", step: "any" },
+    { k: "Max Score", type: "number", step: "any", def: 100 },
+    { k: "Grade" },
+    { k: "Date", type: "date" },
+    { k: "Semester", type: "select", options: () => semesters(), full: true },
+    { k: "Note", type: "textarea", full: true }] });
+}
 VIEWS.results = () => {
   const sm = subjMap(), bySem = {};
   let P = 0, C = 0;
@@ -628,6 +656,7 @@ VIEWS.results = () => {
   <div class="card">${Object.entries(bySem).sort().map(([s, v]) => `<h3>${esc(s)}</h3>${v.list.map(({ r, cr, gp }) => `<div class="item" data-res="${esc(r["Result ID"])}" style="cursor:pointer">
     <div class="countbox"><b>${esc(r.Grade)}</b><span>${gp.toFixed(1)}</span></div><div class="bd"><div class="tt">${esc(r["Subject Name"] || subjName(r["Subject Code"]))}</div>
     <div class="mt">${esc(r["Subject Code"])} · ${cr ? cr + " credits" : "non-GPA"}</div></div></div>`).join("")}`).join("") || `<div class="empty">No results yet</div>`}</div>
+  ${assessCard()}
   <button class="fab" id="fab">＋</button>`;
 };
 function openResForm(row) {
@@ -642,6 +671,8 @@ function openResForm(row) {
 BIND.results = () => {
   $$("[data-res]").forEach(b => b.onclick = () => openResForm(rows("Results").find(r => r["Result ID"] === b.dataset.res)));
   $("#fab").onclick = () => openResForm();
+  $$("[data-as]").forEach(b => b.onclick = () => openAssessForm(assessRows().find(r => String(r.ID) === b.dataset.as)));
+  $("#asadd").onclick = () => openAssessForm();
 };
 
 // ── Materials
@@ -1611,7 +1642,7 @@ function openSubjectForm(row) {
   if (!row) form.addEventListener("submit", e => { if (subjMap()[form.elements.SubjectCode.value.trim().toUpperCase()]) { e.preventDefault(); e.stopImmediatePropagation(); toast("That subject code already exists"); } }, true);
   if (row && $("#xdel")) $("#xdel").onclick = () => {
     const c = String(row.SubjectCode).toUpperCase(), u = (n, f) => rows(n).filter(r => String(r[f]).toUpperCase() === c).length;
-    const n = u("Main Table", "Subject") + u("Timetable", "Subject Code") + u("ExtraLec", "Subject Code") + u("Attendance", "Subject Code") + u("Results", "Subject Code") + u("Teacher", "Subject");
+    const n = u("Main Table", "Subject") + u("Timetable", "Subject Code") + u("ExtraLec", "Subject Code") + u("Attendance", "Subject Code") + u("Assessment Results", "Subject Code") + u("Results", "Subject Code") + u("Teacher", "Subject");
     if (n) return alert(`Cannot delete: ${n} records still use this subject (tasks, timetable, attendance, results or lecturers). Remove or move them first.`);
     if (typed(`Delete subject ${row.SubjectCode}?`)) { del("Subject", row.SubjectCode); closeModal(); toast("Deleted (see Settings → Change history)"); }
   };
@@ -2583,7 +2614,7 @@ const PROMPT = {
   exam: () => "Make a day-by-day study plan from today until my next exam(s), with Pomodoro counts per day, a revision day before each exam, and 4 study techniques that suit these subjects. If there are no exams, plan the most urgent deadlines instead. Max ~250 words.",
   week: () => "Review my last 7 days: focus minutes and streak, attendance, pending and overdue work. Give 3 wins, 2 things to improve, and 1 clear goal for next week. ~180 words.",
   motivate: () => "Write a short, original motivational message (~60 words) that fits my current situation. Do not use famous quotes.",
-  daily: () => "Write today's short message for my home screen (max 60 words): a greeting, the one thing to focus on today, and one encouraging line. No headings."
+  daily: () => "Write the home screen message for RIGHT NOW (max 70 words). Look at the current time and all my data (tasks, deadlines, classes, exams, attendance, results, focus, sleep): a greeting that fits the time of day, the most important thing to do next, any warning, and one encouraging line. No headings."
 };
 
 // thinking OFF/low: "thinking" models spent the whole token budget thinking → empty answer → offline message
@@ -2898,14 +2929,17 @@ render = () => {
 };
 
 // ───────── Home: daily AI message card ─────────
+const AI_EVERY = 6 * 3600000;
 function dailyCard() {
-  const d = load(AK.daily, null), today = todayStr(), c = cfg(), fresh = d && d.date === today;
-  if (!fresh && c.key && navigator.onLine && A.dailyTried !== today) {
-    A.dailyTried = today;
-    gemini(PROMPT.daily(), sys("today", 5000)).then(t => { save(AK.daily, { date: today, text: t }); if (route() === "home") { render.force = true; render(); } }).catch(() => { });
+  const d = load(AK.daily, null), c = cfg(), now = Date.now();
+  const fresh = d && d.at && now - d.at < AI_EVERY && d.date === todayStr();
+  if (!fresh && c.key && navigator.onLine && now - (A.dailyTried || 0) > 15 * 60000) {
+    A.dailyTried = now;
+    const all = "today tasks deadlines exam results marks assignment attendance timetable semester holiday focus sleep notes";
+    gemini(PROMPT.daily(), sys(all, 16000)).then(t => { save(AK.daily, { date: todayStr(), at: Date.now(), text: t }); if (route() === "home") { render.force = true; render(); } }).catch(() => { });
   }
   return `<div class="card aidaily"><h3>🤖 Today's message<span class="sp"></span><a class="small" href="#coach">AI Coach →</a></h3>
-    <div class="aiout">${md(fresh ? d.text : offline("daily"))}</div>
+    <div class="aiout">${md(fresh ? d.text : offline("daily"))}${fresh ? `<p class="tiny">Updated ${new Date(d.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · refreshes every 6 hours</p>` : ""}</div>
     <div class="row wrap" style="margin-top:10px;gap:6px"><a class="btn sm" href="#coach" data-goai="tomorrow">🌙 Tomorrow plan</a><a class="btn sm" href="#coach" data-goai="relax">🧘 Relax</a><a class="btn sm" href="#coach" data-goai="think">💭 Think</a></div></div>`;
 }
 const _home = VIEWS.home, _bh = BIND.home;
@@ -4177,7 +4211,8 @@ const resultLines = () => {
     if (cr) { g[s] = g[s] || [0, 0]; g[s][0] += gp * cr; g[s][1] += cr; P += gp * cr; C += cr; }
     return `${s}: ${subj(r["Subject Code"])} grade ${r.Grade} (${gp}), ${cr || "non-GPA"} credits`;
   });
-  return list.length ? [`Cumulative GPA ${C ? (P / C).toFixed(2) : "?"} over ${C} credits`, ...Object.entries(g).map(([s, [p, c]]) => `${s} GPA ${(p / c).toFixed(2)}`), ...list] : [];
+  const other = assessRows().map(r => `${r.Semester || "?"}: ${subj(r["Subject Code"])} ${r.Category || "Other"} "${r.Title || ""}" score ${assessScore(r) || "-"} grade ${r.Grade || "-"} ${String(r.Date || "").slice(0, 10)} (not part of GPA)`);
+  return [...(list.length ? [`Cumulative GPA ${C ? (P / C).toFixed(2) : "?"} over ${C} credits`, ...Object.entries(g).map(([s, [p, c]]) => `${s} GPA ${(p / c).toFixed(2)}`), ...list] : []), ...other];
 };
 const focusLines = () => {
   const f = focusStats(), p = S.settings.pomo, since = ymd(new Date(Date.now() - 29 * 864e5)), by = {};
