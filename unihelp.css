@@ -3941,3 +3941,7 @@ body.qc-open > .fab{display:none}
   .aichat{max-height:55dvh}
   .rx-stats{gap:6px}.rx-stats .card{padding:10px}.rx-num{font-size:22px}
 }
+
+/* Home header links: same look as "All tasks" */
+.mx-h a.small,.snd-h a.small{font-weight:600;color:var(--acc);text-decoration:none}
+.mx-h a.small:hover,.snd-h a.small:hover{color:var(--cy)}

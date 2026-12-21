@@ -4508,7 +4508,7 @@ function dashCard(i) {
   const shown = all.length > 5 ? all.slice(0, 4) : all, more = all.length - shown.length;   // 5 notes, or 4 + a "+N more" tile
   const late = all.filter(r => rank(r) === 0).length;
   return `<section class="card c12 snd" style="--i:${i}">
-    <div class="snd-h"><h3>🗒 Sticky notes <span class="pill acc">${all.length}</span>${late ? `<span class="pill bad">${late} overdue</span>` : ""}</h3><a class="small" href="#notes">All notes →</a></div>
+    <div class="snd-h"><h3>🗒 Sticky notes <span class="pill acc">${all.length}</span>${late ? `<span class="pill bad">${late} overdue</span>` : ""}</h3><a class="small" href="#notes">All notes</a></div>
     ${composer()}
     ${shown.length ? `<div class="snboard">${shown.map(r => noteHTML(r, true)).join("")}${more > 0 ? `<a class="sn mini more sky" href="#notes" style="--rot:1.5deg"><i class="pin"></i><span>+${more} more</span></a>` : ""}</div>`
       : `<div class="snd-empty"><span class="big">🗒</span><b>Nothing stuck up</b><span class="tiny">Type above and press Enter — your quick reminders live here.</span></div>`}
@@ -4866,7 +4866,7 @@ function msgCard(L, i) {
   const a = L.ai; if (!a) return "";
   const out = a.querySelector(".aiout"), acts = a.querySelector(".row.wrap"); if (out) [...out.children].forEach((k, n) => k.style.setProperty("--n", n));
   return `<section class="card c4 msgx" style="--i:${i}"><div class="mx-glow"></div>
-    <div class="mx-h"><span class="mx-orb">✦</span><div><b>Today's message</b><small>${esc(fmtD(new Date()))} · AI Coach</small></div><a class="small" href="#coach">Open →</a></div>
+    <div class="mx-h"><span class="mx-orb">✦</span><div><b>Today's message</b><small>${esc(fmtD(new Date()))} · AI Coach</small></div><a class="small" href="#coach">Open</a></div>
     <div class="aiout mx-out">${out ? out.innerHTML : ""}</div>${acts ? `<div class="mx-acts">${acts.innerHTML}</div>` : ""}</section>`;
 }
 
