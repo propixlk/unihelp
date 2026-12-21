@@ -4687,6 +4687,33 @@ function stressNow(now) {
   const lv = score < 6 ? ["Low", "😌", "var(--ok)", "#2fd39a"] : score < 13 ? ["Moderate", "🙂", "var(--warn)", "#fbbf24"] : score < 22 ? ["High", "😰", "var(--tomato)", "#ff7a59"] : ["Very high", "🤯", "var(--bad)", "#fb7185"];
   return { score, label: lv[0], emoji: lv[1], col: lv[2], hex: lv[3], ex, dl, tk, ov, per };
 }
+// Earliest upcoming lecture or task, used when there is no exam
+function nextUpItem(now) {
+  let best = null;
+  const take = (kind, t, timed, title) => {
+    if (timed ? t <= now : dayDiff(now, t) < 0) return;
+    const at = timed ? t.getTime() : sod(t).getTime() + 864e5 - 1;   // untimed items sort after timed ones that day
+    if (!best || at < best.at) best = { at, kind, t, timed, title };
+  };
+  for (let d = 0; d <= 30; d++) {
+    const l = agenda(new Date(now.getFullYear(), now.getMonth(), now.getDate() + d))
+      .find(a => (a.kind === "lec" || a.kind === "extra") && (a.row["Start Time"] ? a.t > now : d > 0));
+    if (l) { take("lecture", l.t, !!l.row["Start Time"], l.title); break; }
+  }
+  rows("Main Table").forEach(r => {
+    if (!r.ID || isDone(r.Status) || isExamType(r.Type)) return;
+    const k = mainKey(r); if (k) take("task", k.date, k.hasTime, r.Name || r.Type);
+  });
+  return best;
+}
+function nextCard(K, now, exam) {
+  const big = n => n === 0 ? "Today" : n === 1 ? "Tomorrow" : `<span data-count="${n}">${n}</span>`;
+  if (exam) return K(exam.n <= 3 ? "crit" : "", "#schedule", "📝", "var(--bad)", "Next exam", exam.n > 1 ? big(exam.n) : exam.n ? "1" : "Today", exam.n ? (exam.n === 1 ? "day" : "days") : "", esc(exam.r.Name || subjName(exam.r.Subject)));
+  const x = nextUpItem(now);
+  if (!x) return K("", "#schedule", "📅", "var(--acc)", "Next up", "—", "", "Nothing scheduled");
+  const n = dayDiff(now, x.t), lec = x.kind === "lecture";
+  return K("", lec ? "#schedule" : "#tasks", lec ? "🕐" : "📌", "var(--acc)", lec ? "Next lecture" : "Next task", big(n), n > 1 ? "days" : "", (x.timed ? esc(fmtT(hm(x.t))) + " · " : "") + esc(x.title));
+}
 function kpiCards(now, i0) {
   const open = [], per = Array(7).fill(0); let over = 0, week = 0, exam = null;
   rows("Main Table").forEach(r => { if (!r.ID || isDone(r.Status)) return; open.push(r); const k = mainKey(r); if (!k) return; const n = dayDiff(now, k.date);
@@ -4696,7 +4723,7 @@ function kpiCards(now, i0) {
   const K = (cls, href, icon, col, label, val, small, sub, extra = "") => `<a class="card kpi2 c3 ${cls}" href="${href}" style="--i:${i0++};--t:${col}"><div class="kl"><span class="kico">${icon}</span>${label}</div><div class="kv">${val}${small ? `<small>${small}</small>` : ""}</div><div class="ks">${sub}</div>${extra}</a>`;
   return [
     K(over ? "warnk" : "", "#tasks", "✅", "var(--acc)", "Open tasks", `<span data-count="${open.length}">${open.length}</span>`, "", `${week} due this week${over ? ` · <b class="neg">${over} overdue</b>` : ""}`, spark(per, { color: "#5aa2ff" })),
-    K(exam && exam.n <= 3 ? "crit" : "", "#schedule", "📝", "var(--bad)", "Next exam", exam ? (exam.n === 0 ? "Today" : `<span data-count="${exam.n}">${exam.n}</span>`) : "—", exam && exam.n ? (exam.n === 1 ? "day" : "days") : "", exam ? esc(exam.r.Name || subjName(exam.r.Subject)) : "No exams scheduled"),
+    nextCard(K, now, exam),
     K("", "#focus", "🔥", "var(--tomato)", "Focus streak", `<span data-count="${fs.streak}">${fs.streak}</span>`, fs.streak === 1 ? "day" : "days", `${(fs.weekMin / 60).toFixed(1)} h in the last 7 days`),
     K(st.score >= 22 ? "crit" : st.score >= 13 ? "warnk" : "", "#plan", "🧠", st.col, "Academic stress", `<span class="kvs">${st.emoji} ${st.label}</span>`, "", st.ex || st.dl || st.tk || st.ov ? `${st.ex} exam · ${st.dl} deadline · ${st.tk} task${st.ov ? ` · <b class="neg">${st.ov} overdue</b>` : ""}` : "Light week ahead", st.per.some(v => v > 0) ? spark(st.per, { color: st.hex }) : "")
   ].join("");
@@ -5452,7 +5479,7 @@ function mailChrome() {
   const n = unread(), top = $(".top"); if (!top) return;
   let b = $("#mailico");
   if (!b) { b = document.createElement("a"); b.id = "mailico"; b.className = "mailico"; b.href = "#mail"; top.insertBefore(b, $("#minitimer") || $("#syncbtn")); }
-  const on = route() === "home" && n > 0;
+  const on = n > 0;   // every page
   b.classList.toggle("on", on); b.classList.toggle("new", on && Date.now() < M.newUntil);
   if (b.dataset.n !== String(n)) { b.dataset.n = String(n); b.innerHTML = n ? `${ENV}<i>${n > 99 ? "99+" : n}</i>` : ""; }
   b.title = `${n} unread mail${n === 1 ? "" : "s"}`; b.setAttribute("aria-label", b.title);
@@ -8123,34 +8150,6 @@ if (origV.attendance) {
 if (origV.sleep) {
   VIEWS.sleep = () => hubBar(INS_TABS, "sleep") + `<div class="uh-hub-body">${origV.sleep()}</div>`;
   BIND.sleep = () => { bindHubBar(); if (origB.sleep) origB.sleep(); };
-}
-
-// ───────── Dashboard (#home): Compact Quick Action Strip ─────────
-if (origV.home) {
-  VIEWS.home = () => {
-    const qbar = `<div class="uh-qbar">
-      <button type="button" class="uh-qbtn pri" id="uh-qtask">＋ Task</button>
-      <button type="button" class="uh-qbtn" id="uh-qnote">🗒 Note</button>
-      <a class="uh-qbtn" href="#focus">▶ Focus</a>
-      <a class="uh-qbtn" href="#plan">🧭 Plan</a>
-      <a class="uh-qbtn" href="#coach">✦ AI Coach</a>
-      <a class="uh-qbtn" href="#settings">⚙ Settings</a>
-    </div>`;
-    return qbar + origV.home();
-  };
-  BIND.home = () => {
-    if (origB.home) origB.home();
-    const bt = $("#uh-qtask");
-    if (bt) bt.onclick = () => {
-      if (typeof openTaskForm === "function") openTaskForm();
-      else location.hash = "#tasks";
-    };
-    const bn = $("#uh-qnote");
-    if (bn) bn.onclick = () => {
-      if (typeof openNoteForm === "function") openNoteForm();
-      else location.hash = "#notes";
-    };
-  };
 }
 
 // ───────── AI Coach (#coach): Remove duplicated inline AI Setup box -> Settings ─────────
