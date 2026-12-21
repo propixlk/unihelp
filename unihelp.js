@@ -3312,10 +3312,14 @@ function pushDiff(sheet, want) {
 }
 function saveP() {
   save(PK, P);
-  if (!serverReady() || P.syncing) return;
+  if (!serverReady() || P.syncing || !P.mig) return;   // never diff before the sheet has been loaded
   P.syncing = true;
   try { pushDiff("Sleep", P.sleep.map(sleepRow)); pushDiff("Distraction", P.dist.slice(-1000).map(distRow)); pushDiff("PomoQueue", P.pq.map(pqRow)); pushDiff("PlusSettings", [setRow()]); }
   finally { P.syncing = false; }
+}
+if (!P.delFix) {   // one time: drop wrong deletes still waiting to be sent
+  S.outbox = S.outbox.filter(o => !(o.type === "delete" && ["Sleep", "Distraction", "PomoQueue", "PlusSettings"].includes(o.sheet)));
+  P.delFix = 1; save(K.outbox, S.outbox); save(PK, P);
 }
 let _hVer = -1, _hSl = null, _hDi = null, _hPq = null, _hSt = null;
 function hydrate() {            // sheet → memory (runs before render when sheet data changed)
@@ -3328,14 +3332,14 @@ function hydrate() {            // sheet → memory (runs before render when she
       P.breakL.forEach(r => upsert("Break Weeks", r));
       P.planL = []; P.breakL = [];
       save(PK, P);
-      pushDiff("Sleep", P.sleep.map(sleepRow));
-      pushDiff("Distraction", P.dist.slice(-1000).map(distRow));
-      pushDiff("PomoQueue", P.pq.map(pqRow));
-      pushDiff("PlusSettings", [setRow()]);
+      // first connection: only add this device's records, never delete or overwrite what the sheet has
+      [["Sleep", P.sleep.map(sleepRow)], ["Distraction", P.dist.slice(-1000).map(distRow)], ["PomoQueue", P.pq.map(pqRow)], ["PlusSettings", [setRow()]]].forEach(([n, list]) => {
+        const have = new Set(rows(n).map(r => String(r.ID)));
+        list.forEach(w => { if (!have.has(String(w.ID))) upsert(n, w); });
+      });
     } finally {
       P.syncing = false;
     }
-    return;
   }
   const rSl = rows("Sleep"), rDi = rows("Distraction"), rPq = rows("PomoQueue"), rSt = rows("PlusSettings");
   if (_hVer === _dataVer && rSl === _hSl && rDi === _hDi && rPq === _hPq && rSt === _hSt) return;

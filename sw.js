@@ -1,6 +1,6 @@
 /* UniHelp service worker — instant offline shell + background refresh.
  * Google Apps Script / external API calls always bypass cache. */
-const VERSION = "unihelp-v12.5.2";
+const VERSION = "unihelp-v12.5.3";
 const SHELL = [
   "./",
   "index.html",
