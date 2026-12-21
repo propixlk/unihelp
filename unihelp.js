@@ -415,7 +415,7 @@ VIEWS.home = () => {
     <div class="card"><h3>🌙 Tomorrow (${tmr.length})</h3>${tmr.length ? tmr.map(a => itemRow(a)).join("") : `<div class="empty">Nothing scheduled</div>`}</div>
   </div>`;
 };
-BIND.home = () => { bindItemActions(); $("#qadd").onclick = () => openTaskForm(); };
+BIND.home = () => { bindItemActions(); const q = $("#qadd"); if (q) q.onclick = () => openTaskForm(); };
 
 function bindItemActions(root = document) {
   $$("[data-done]", root).forEach(b => b.onclick = e => { e.stopPropagation(); markDone(b.dataset.done); });
@@ -2188,7 +2188,8 @@ agenda = d => _ag(d).map(a => (a.kind === "lec" || a.kind === "extra") && kind(a
 
 // "CODE·P" / "CODE·L" resolve to "Name (Practical)" / "Name (Lecture)" so charts show proper names
 const _sm = subjMap;
-subjMap = () => { const m = _sm(); Object.keys(m).forEach(k => { const n = m[k].SubjectName;
+const _smDone = new WeakSet();
+subjMap = () => { const m = _sm(); if (_smDone.has(m)) return m; _smDone.add(m); Object.keys(m).forEach(k => { const n = m[k].SubjectName;
   m[k + "·P"] = { ...m[k], SubjectName: n + " (Practical)" }; m[k + "·L"] = { ...m[k], SubjectName: n + " (Lecture)" }; }); return m; };
 
 // Home keeps the combined per-subject numbers; the Attendance page asks for the split version
