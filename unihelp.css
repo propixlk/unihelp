@@ -3900,3 +3900,44 @@ html[data-uh-theme="light"] .atx-st-btn.active-cn { background: rgba(100, 116, 1
   .atx-hist-acts { justify-content: flex-end; }
   .atx-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ═════ v13: results hub, button positions, mobile UI ═════ */
+.rx{display:flex;flex-direction:column;gap:12px}
+.rx-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rx-num{font-size:28px;font-weight:700}
+.rx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px;align-items:start}
+.rx-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.rx-tabs button{flex:none;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--tx2);font:inherit}
+.rx-tabs button.on{background:var(--acc2);color:#fff;border-color:transparent}
+.rx-tools{display:flex;flex-wrap:wrap;gap:8px}.rx-tools>select,.rx-tools>input{flex:1;min-width:130px;width:auto}
+.rx-item{cursor:pointer}
+.rx-bar{display:grid;grid-template-columns:minmax(60px,35%) 1fr 44px;gap:8px;align-items:center;font-size:13px;margin:8px 0}
+.rx-bar i{height:8px;border-radius:8px;background:var(--line);overflow:hidden}.rx-bar b{display:block;height:100%;background:var(--acc)}
+.rx-bar em{font-style:normal;text-align:right}
+.rx-row{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
+
+body > .fab{position:fixed!important;z-index:35;right:22px!important;bottom:76px!important;width:52px!important;height:52px!important;font-size:26px!important;display:grid;place-items:center}
+body.qc-open > .fab{display:none}
+#qcfab{right:22px!important;bottom:20px!important}
+
+@media (max-width:900px){
+  body > .fab{right:14px!important;bottom:calc(70px + env(safe-area-inset-bottom))!important}
+  #qcfab{right:18px!important;bottom:calc(132px + env(safe-area-inset-bottom))!important;width:44px!important;height:44px!important;padding:0!important;justify-content:center}
+  main{padding-bottom:calc(150px + env(safe-area-inset-bottom))!important}
+  html,body{overflow-x:hidden}
+  input,select,textarea{font-size:16px!important}
+  .btn{min-height:40px}
+  .modal{align-items:flex-end!important}
+  .modal .sheet{width:100%;max-width:100%;max-height:92dvh;overflow:auto;border-radius:22px 22px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+  #qc{inset:0 0 auto 0!important;max-height:none!important;min-height:0!important;z-index:80!important;width:100%!important;max-width:100%;height:100dvh;display:flex;flex-direction:column;border-radius:0!important}
+  #qc[hidden]{display:none}
+  #qc header{padding-top:calc(10px + env(safe-area-inset-top))}
+  #qclog{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px}
+  #qcchips{display:flex;flex-wrap:nowrap!important;overflow-x:auto;gap:6px;flex:none;padding:6px 10px;scrollbar-width:none}
+  #qcchips>*{flex:none}
+  #qcin{flex:1;min-width:0;min-height:44px;border-radius:22px}
+  #qcsend{min-width:44px;min-height:44px}
+  .bub{max-width:92%!important;overflow-wrap:anywhere;font-size:15px}
+  .aichat{max-height:55dvh}
+  .rx-stats{gap:6px}.rx-stats .card{padding:10px}.rx-num{font-size:22px}
+}

@@ -8949,3 +8949,96 @@ buildNav();
 render.force = true;
 render();
 })();
+
+/* ═════════════════ results hub + mobile fixes (v13) ═════════════════ */
+(() => {
+const U = () => (S.ui.rx = S.ui.rx || { tab: "over", sem: "", q: "" });
+const redraw = () => { render.force = true; render(); };
+const gpaRows = () => rows("Results").filter(r => r["Result ID"]).map(r => ({ r, cr: Number((subjMap()[String(r["Subject Code"]).toUpperCase()] || {}).Credits) || 0, gp: Number(r["Grade Point"]) || 0, sem: r.Semester || "No semester" }));
+const gpa = l => { const c = l.reduce((a, x) => a + x.cr, 0); return { c, p: l.reduce((a, x) => a + x.gp * x.cr, 0), v: c ? l.reduce((a, x) => a + x.gp * x.cr, 0) / c : null }; };
+const pct = r => Number(r["Max Score"]) > 0 && String(r.Score ?? "") !== "" ? r.Score / r["Max Score"] * 100 : null;
+const avg = l => { const p = l.map(pct).filter(x => x !== null); return p.length ? p.reduce((a, b) => a + b, 0) / p.length : null; };
+const name = r => r["Subject Name"] || subjName(r["Subject Code"]) || r["Subject Code"] || "—";
+const bar = (label, val, max, text) => `<div class="rx-bar"><span>${esc(label)}</span><i><b style="width:${Math.min(100, val / max * 100)}%"></b></i><em>${esc(text)}</em></div>`;
+const stat = (l, v) => `<div class="card"><div class="muted small">${l}</div><div class="rx-num">${v}</div></div>`;
+const item = (attr, big, small, title, meta) => `<div class="item rx-item" ${attr}><div class="countbox"><b>${esc(big)}</b><span>${esc(small)}</span></div><div class="bd"><div class="tt">${esc(title)}</div><div class="mt">${esc(meta)}</div></div></div>`;
+const empty = `<div class="empty">Nothing here yet. Tap ＋ to add.</div>`;
+
+VIEWS.results = () => {
+  const u = U(), all = gpaRows(), ass = assessRows();
+  const sems = [...new Set([...all.map(x => x.sem), ...ass.map(r => r.Semester || "No semester")])].sort();
+  const g = all.filter(x => !u.sem || x.sem === u.sem), a = ass.filter(r => !u.sem || (r.Semester || "No semester") === u.sem);
+  const total = gpa(all), sel = gpa(g), av = avg(a);
+  const pending = S.outbox.filter(o => o.sheet === "Results" || o.sheet === "Assessment Results").length;
+  let body = "";
+  if (u.tab === "over") {
+    const trend = sems.map(s => [s, gpa(all.filter(x => x.sem === s)).v]).filter(x => x[1] !== null);
+    const grades = Object.keys(GRADES).map(k => [k, g.filter(x => x.r.Grade === k).length]).filter(x => x[1]);
+    const cats = ASSESS_CATS.map(c => [c, avg(a.filter(r => (r.Category || "Other") === c))]).filter(x => x[1] !== null);
+    body = [["📈 GPA by semester", trend.map(([s, v]) => bar(s, v, 4, v.toFixed(2)))], ["🎯 Grades", grades.map(([k, n]) => bar(k, n, g.length, n))], ["📝 Average marks", cats.map(([c, v]) => bar(c, v, 100, Math.round(v) + "%"))]]
+      .map(([t, l]) => `<div class="card"><h3>${t}</h3>${l.join("") || empty}</div>`).join("");
+    body = `<div class="rx-grid">${body}</div>`;
+  } else if (u.tab === "gpa") {
+    body = `<div class="card">${g.sort((x, y) => x.sem.localeCompare(y.sem)).map(({ r, cr, gp, sem }) => item(`data-res="${esc(r["Result ID"])}"`, r.Grade || "—", gp.toFixed(1), name(r), `${r["Subject Code"]} · ${cr ? cr + " credits" : "non-GPA"} · ${sem}`)).join("") || empty}</div>`;
+  } else if (u.tab === "other") {
+    body = ASSESS_CATS.map(c => { const l = a.filter(r => (ASSESS_CATS.includes(r.Category) ? r.Category : "Other") === c).sort((x, y) => String(y.Date || "").localeCompare(String(x.Date || "")));
+      return l.length ? `<div class="card rx-group"><h3>${c}</h3>${l.map(r => item(`data-as="${esc(r.ID)}"`, r.Grade || (pct(r) !== null ? Math.round(pct(r)) + "%" : assessScore(r) || "—"), assessScore(r), r.Title || name(r), [name(r), String(r.Date || "").slice(0, 10), r.Note].filter(Boolean).join(" · "))).join("")}</div>` : ""; }).join("") || `<div class="card">${empty}</div>`;
+  } else if (u.tab === "subj") {
+    const codes = [...new Set([...g.map(x => x.r["Subject Code"]), ...a.map(r => r["Subject Code"])])];
+    body = `<div class="rx-grid">${codes.map(code => { const x = g.find(y => y.r["Subject Code"] === code), l = a.filter(r => r["Subject Code"] === code), v = avg(l);
+      return `<div class="card rx-group"><h3>${esc(subjName(code) || code || "No subject")}<span class="sp"></span><span class="pill">${esc(x ? x.r.Grade : "Pending")}</span></h3><div class="tiny">${v === null ? "No marks yet" : "Average " + Math.round(v) + "%"}</div>${l.map(r => `<div class="rx-row"><span>${esc(r.Category || "Other")} ${esc(r.Title || "")}</span><b>${esc(assessScore(r) || r.Grade || "—")}</b></div>`).join("")}</div>`; }).join("") || `<div class="card">${empty}</div>`}</div>`;
+  } else {
+    body = `<div class="card"><h3>🧮 GPA target</h3><div class="tiny">Now ${total.v === null ? "—" : total.v.toFixed(2)} from ${total.c} credits</div><div class="fgrid"><label class="f"><span>Target GPA</span><input type="number" id="rxt" step="0.01" max="4" value="${esc(u.t || 3.7)}"></label><label class="f"><span>Remaining credits</span><input type="number" id="rxc" value="${esc(u.c || 30)}"></label></div><p id="rxout"></p></div>`;
+  }
+  return `<div class="rx">
+    <div class="rx-stats">${stat("Cumulative GPA", total.v === null ? "—" : total.v.toFixed(2))}${stat(u.sem ? esc(u.sem) + " GPA" : "GPA credits", u.sem ? (sel.v === null ? "—" : sel.v.toFixed(2)) : total.c)}${stat("Average marks", av === null ? "—" : Math.round(av) + "%")}</div>
+    <div class="rx-tabs">${[["over", "Overview"], ["gpa", "GPA results"], ["other", "Assessments"], ["subj", "By subject"], ["plan", "Target"]].map(([k, l]) => `<button class="${u.tab === k ? "on" : ""}" data-rxtab="${k}">${l}</button>`).join("")}</div>
+    <div class="rx-tools"><select id="rxsem"><option value="">All semesters</option>${sems.map(s => `<option ${s === u.sem ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+      <input type="search" id="rxq" placeholder="Search…" value="${esc(u.q)}"></div>
+    <div class="rx-tools"><button class="btn sm" id="rxg">＋ GPA result</button><button class="btn sm" id="asadd">＋ Assessment</button><button class="btn sm" id="rxcsv">⬇ CSV</button><button class="btn sm" id="rxsync">${pending ? `⟳ Sync (${pending} waiting)` : "✓ Sync with Sheet"}</button></div>
+    ${body}<button class="fab" id="fab" aria-label="Add result">＋</button></div>`;
+};
+
+BIND.results = () => {
+  const u = U();
+  $$("[data-rxtab]").forEach(b => b.onclick = () => { u.tab = b.dataset.rxtab; redraw(); });
+  $("#rxsem").onchange = e => { u.sem = e.target.value; redraw(); };
+  const filter = () => $$(".rx .rx-item, .rx .rx-row").forEach(el => { el.style.display = el.textContent.toLowerCase().includes(u.q.toLowerCase()) ? "" : "none"; });
+  $("#rxq").oninput = e => { u.q = e.target.value; filter(); }; filter();
+  $$("[data-res]").forEach(b => b.onclick = () => openResForm(rows("Results").find(r => String(r["Result ID"]) === b.dataset.res)));
+  $$("[data-as]").forEach(b => b.onclick = () => openAssessForm(assessRows().find(r => String(r.ID) === b.dataset.as)));
+  $("#rxg").onclick = () => openResForm();
+  $("#asadd").onclick = () => openAssessForm();
+  $("#fab").onclick = () => u.tab === "other" || u.tab === "subj" ? openAssessForm() : openResForm();
+  $("#rxsync").onclick = () => sync(true);
+  $("#rxcsv").onclick = () => {
+    const q = v => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+    const out = [["Type", "Subject", "Title", "Score", "Max", "Grade", "Date", "Semester"],
+      ...gpaRows().map(({ r, sem }) => ["GPA", name(r), "", "", "", r.Grade, "", sem]),
+      ...assessRows().map(r => [r.Category, name(r), r.Title, r.Score, r["Max Score"], r.Grade, String(r.Date || "").slice(0, 10), r.Semester])];
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + out.map(l => l.map(q).join(",")).join("\n")], { type: "text/csv" })); a.download = "unihelp-results.csv"; a.click();
+  };
+  if ($("#rxt")) {
+    const calc = () => { u.t = $("#rxt").value; u.c = $("#rxc").value; const g = gpa(gpaRows()), c = Number(u.c), need = c > 0 ? (u.t * (g.c + c) - g.p) / c : NaN;
+      $("#rxout").textContent = isNaN(need) ? "Enter remaining credits." : need > 4 ? `Not reachable: you would need ${need.toFixed(2)}.` : need <= 0 ? "Already secured." : `You need an average of ${need.toFixed(2)} in the remaining credits.`; };
+    $("#rxt").oninput = $("#rxc").oninput = calc; calc();
+  }
+};
+
+// ＋ buttons: move out of the animated page container so position:fixed uses the screen
+const view = $("#view");
+const lift = recs => {
+  const f = view.querySelector(".fab"), old = () => document.querySelectorAll("body > .fab").forEach(x => x.remove());
+  if (f) { old(); document.body.appendChild(f); }
+  else if (!recs || recs.some(m => m.target === view && m.addedNodes.length)) old();
+};
+new MutationObserver(lift).observe(view, { childList: true, subtree: true });
+
+// Keep quick chat inside the visible screen when the phone keyboard opens
+const vv = window.visualViewport, qc = $("#qc");
+if (vv && qc) {
+  const fit = () => { const m = matchMedia("(max-width:900px)").matches; qc.style.height = m ? vv.height + "px" : ""; qc.style.top = m ? vv.offsetTop + "px" : ""; };
+  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit();
+}
+redraw();
+})();
