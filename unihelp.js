@@ -1,4 +1,4 @@
-/* UniHelp v12.5 — Combined Application Script (unihelp + results-studio + dashboard + mail + focus + attendance-studio + modern) */
+/* UniHelp v12.0 — Combined Application Script (unihelp + dashboard + mail + focus + attendance-studio + modern) */
 
 
 /* ═════════════════ unihelp.js ═════════════════ */
@@ -9,7 +9,6 @@
  * Data lives in localStorage; changes go to an "outbox" and are pushed to the
  * Google Apps Script Web App (your Google Sheet) whenever you're online. */
 "use strict";
-let __UH_BOOT = true;
 
 // ───────────────────────── storage & state ─────────────────────────
 const K = { data: "uh_data", outbox: "uh_outbox", settings: "uh_settings", timer: "uh_timer", log: "uh_log" };
@@ -28,14 +27,13 @@ const S = {
   settings: Object.assign({}, DEFAULT_SETTINGS, load(K.settings, {})),
   syncing: false, syncErr: "",
   ui: { taskFilter: "pending", taskType: "", taskQ: "", schedTab: "week", calMonth: null, calSel: null,
-        attSem: null, matQ: "", matSem: "", noteFilter: "pending",
-        resTab: "all", resSem: "", resCat: "all", resQ: "" }
+        attSem: null, matQ: "", matSem: "", noteFilter: "pending" }
 };
 S.settings.pomo = Object.assign({}, DEFAULT_SETTINGS.pomo, S.settings.pomo || {});
 const persistSettings = () => save(K.settings, S.settings);
 
 const ID_FIELD = { "Main Table": "ID", "Subject": "SubjectCode", "Teacher": "ID", "Timetable": "ID", "ExtraLec": "ID",
-  "Attendance": "Attendance ID", "Results": "Result ID", "Assessment Results": "ID", "Study_Materials": "Material_ID", "AtSettings": "ID",
+  "Attendance": "Attendance ID", "Results": "Result ID", "Study_Materials": "Material_ID", "AtSettings": "ID",
   "SemSettings": "ID", "Quick Note": "ID", "Pomodoro": "ID" };
 
 // ───────────────────────── utils ─────────────────────────
@@ -91,17 +89,10 @@ const STATUSES = ["Pending", "Done ✅", "Missed ❕", "Canceled ❌", "Postpone
 const DEADLINE_TYPES = ["assignment", "tutorial", "presentation", "report"];
 const GRADES = { "A+": 4.0, "A": 4.0, "A-": 3.7, "B+": 3.3, "B": 3.0, "B-": 2.7, "C+": 2.3, "C": 2.0, "C-": 1.7, "D+": 1.3, "D": 1.0, "E": 0.0 };
 
-let _smRef = null, _smCache = {};
 function subjMap() {
-  const list = rows("Subject");
-  if (list === _smRef) return _smCache;
   const m = {};
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    if (r.SubjectCode) m[String(r.SubjectCode).trim().toUpperCase()] = r;
-  }
-  _smRef = list;
-  return (_smCache = m);
+  rows("Subject").forEach(r => { if (r.SubjectCode) m[String(r.SubjectCode).trim().toUpperCase()] = r; });
+  return m;
 }
 const subjName = code => { const s = subjMap()[String(code || "").trim().toUpperCase()]; return s ? s.SubjectName : (code || ""); };
 const teacherById = id => rows("Teacher").find(t => String(t.ID) === String(id));
@@ -177,9 +168,7 @@ function attendanceStats(sem) {
 }
 
 // ───────────────────────── outbox & sync ─────────────────────────
-let _dataVer = 0;
 function applyLocal(op) {
-  _dataVer++;
   const name = op.type === "pomodoro" ? "Pomodoro" : op.sheet;
   if (!S.data[name]) S.data[name] = { headers: Object.keys(op.row || {}), rows: [] };
   const idf = ID_FIELD[name], list = S.data[name].rows;
@@ -189,81 +178,19 @@ function applyLocal(op) {
   else if (i >= 0) list[i] = Object.assign({}, list[i], op.row);
   else list.push(Object.assign({}, op.row));
 }
-let _saveT = 0, _renQueued = false, _renForce = false;
-function flushSave() {
-  if (_saveT) { clearTimeout(_saveT); _saveT = 0; }
-  save(K.outbox, S.outbox);
-  save(K.data, S.data);
-}
-function scheduleSave() {
-  if (_saveT) return;
-  _saveT = setTimeout(flushSave, 60);
-}
-function scheduleRender(force) {
-  if (force) _renForce = true;
-  if (_renQueued) return;
-  _renQueued = true;
-  const run = () => {
-    _renQueued = false;
-    const f = _renForce; _renForce = false;
-    if (f) render.force = true;
-    render();
-  };
-  if (typeof requestAnimationFrame === "function" && !document.hidden) requestAnimationFrame(run);
-  else setTimeout(run, 16);
-}
-window.addEventListener("pagehide", () => { if (_saveT) flushSave(); });
-
 function queue(op) {
   op.opId = uid() + Date.now().toString(36);
   if (PROTECTED.includes(op.sheet) && S.settings.pin) op.pinHash = S.settings.pin.hash;
   if (op.type === "delete") op.row = { [ID_FIELD[op.sheet]]: op.id };
   S.outbox.push(op);
   applyLocal(op);
-  scheduleSave();
+  save(K.outbox, S.outbox); save(K.data, S.data);
   syncSoon();
-  scheduleRender(false);
+  render();
 }
 const upsert = (sheet, row) => { snapBefore(sheet, row[ID_FIELD[sheet]], "edit"); queue({ type: "upsert", sheet, row }); };
 const del = (sheet, id) => { snapBefore(sheet, id, "delete"); queue({ type: "delete", sheet, id }); };
 
-// ── Apps Script transport: one retry (cold starts), JSON-safe parsing, and a clear reason when it fails ──
-const _sleep = ms => new Promise(r => setTimeout(r, ms));
-class GasHtmlError extends Error { constructor(snip) { super("Google sent a web page instead of data"); this.name = "GasHtmlError"; this.snip = snip; } }
-async function gasPost(url, payload) {
-  let last;
-  for (let i = 0; i < 2; i++) {
-    try {
-      const res = await fetch(url, { method: "POST", redirect: "follow", cache: "no-store",
-        headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
-      const txt = await res.text();
-      try { return JSON.parse(txt); }
-      catch { throw new GasHtmlError(String(txt).replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160)); }
-    } catch (e) {
-      last = e;
-      if (!(e instanceof TypeError) || !navigator.onLine) throw e;   // only a network-level failure is worth retrying
-      await _sleep(1500);
-    }
-  }
-  throw last;
-}
-async function gasPing(url) {
-  try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "action=ping", { redirect: "follow", cache: "no-store" }); const j = JSON.parse(await r.text()); return j && j.ok ? j : null; }
-  catch { return null; }
-}
-async function gasExplain(e, url) {
-  const fix = "In Apps Script: run setupTriggers() once and click Allow, then Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy.";
-  if (e instanceof GasHtmlError)
-    return "Google returned an error page" + (e.snip ? " (“" + e.snip.slice(0, 110) + "”)" : "") + ". " + fix + " Also check: Execute as = Me, Who has access = Anyone.";
-  if (e instanceof TypeError) {
-    if (!/^https:\/\/script\.google(usercontent)?\.com\/(a\/[^/]+\/)?macros\/s\/[^/]+\/exec/.test(url || ""))
-      return "The Apps Script URL looks wrong — it must be the Web app URL ending in /exec (Deploy → Manage deployments).";
-    const ok = await gasPing(url);
-    return ok ? "Your script answers, but the sync request failed (timeout or missing permission). " + fix
-              : "Can't reach your Apps Script web app. Deploy it with Execute as = Me and Who has access = Anyone, then paste the new /exec URL in Settings. (" + fix + ")";
-  }
-  return e.message || String(e);
-}
 let _syncT;
 function syncSoon(ms = 1500) { clearTimeout(_syncT); _syncT = setTimeout(sync, ms); }
 
@@ -275,7 +202,10 @@ async function sync(manual) {
   S.syncing = true; S.syncErr = ""; updSync();
   const sent = S.outbox.slice();
   try {
-    const j = await gasPost(st.apiUrl, { key: st.apiKey, ops: sent, pull: true });
+    const res = await fetch(st.apiUrl, { method: "POST", redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ key: st.apiKey, ops: sent, pull: true }) });
+    const j = await res.json();
     if (!j.ok) throw new Error(j.error || "Server error");
     const okIds = new Set(), failed = {};
     (j.results || []).forEach(r => r.ok ? okIds.add(r.opId) : (failed[r.opId] = r.error));
@@ -288,14 +218,13 @@ async function sync(manual) {
     });
     if (j.data) { mergeServer(j.data); S.outbox.forEach(applyLocal); }
     st.lastSync = new Date().toISOString();
-    flushSave(); persistSettings();
+    save(K.outbox, S.outbox); save(K.data, S.data); persistSettings();
     if (manual) toast("Synced ✓");
   } catch (e) {
-    S.syncErr = await gasExplain(e, st.apiUrl);
+    S.syncErr = (e instanceof TypeError) ? "Google did not answer with JSON (Apps Script error or access). Open your URL + ?action=ping in a browser tab, and check Apps Script → Executions." : (e.message || String(e));
     if (manual) toast("Sync failed: " + S.syncErr);
   } finally {
     S.syncing = false; updSync(); render();
-    if (window.UniResultsPro) setTimeout(() => UniResultsPro.migrate(), 120);
   }
 }
 function logErr(m) { const l = load(K.log, []); l.unshift(new Date().toLocaleString() + " — " + m); save(K.log, l.slice(0, 30)); }
@@ -318,12 +247,10 @@ const SIDE = ["home", "tasks", "schedule", "focus", "attendance", "results", "ma
 const BOTTOM = ["home", "tasks", "schedule", "focus", "more"];
 const route = () => (location.hash.slice(1) || "home").split("?")[0];
 function buildNav() {
-  if (__UH_BOOT) return;
   $("#sidenav").innerHTML = SIDE.map(r => `<a href="#${r}" data-r="${r}"><span class="ic">${ROUTES[r][0]}</span>${ROUTES[r][1]}</a>`).join("");
   $("#bnav").innerHTML = BOTTOM.map(r => `<a href="#${r}" data-r="${r}"><span class="ic">${ROUTES[r][0]}</span>${ROUTES[r][1]}</a>`).join("");
 }
 function render() {
-  if (__UH_BOOT) return;
   const r = ROUTES[route()] ? route() : "home";
   $$("[data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === r || (r !== "home" && !BOTTOM.includes(r) && a.dataset.r === "more" )));
   $("#title").textContent = ROUTES[r][1];
@@ -415,7 +342,7 @@ VIEWS.home = () => {
     <div class="card"><h3>🌙 Tomorrow (${tmr.length})</h3>${tmr.length ? tmr.map(a => itemRow(a)).join("") : `<div class="empty">Nothing scheduled</div>`}</div>
   </div>`;
 };
-BIND.home = () => { bindItemActions(); const q = $("#qadd"); if (q) q.onclick = () => openTaskForm(); };
+BIND.home = () => { bindItemActions(); $("#qadd").onclick = () => openTaskForm(); };
 
 function bindItemActions(root = document) {
   $$("[data-done]", root).forEach(b => b.onclick = e => { e.stopPropagation(); markDone(b.dataset.done); });
@@ -686,9 +613,25 @@ BIND.attendance = () => {
   $$("[data-adel]").forEach(b => b.onclick = () => { if (confirm("Delete this record?")) del("Attendance", b.dataset.adel); });
 };
 
-// ── Results (Official Final Grades for GPA + Display-Only Assessments)
+// ── Results
+VIEWS.results = () => {
+  const sm = subjMap(), bySem = {};
+  let P = 0, C = 0;
+  rows("Results").filter(r => r["Result ID"]).forEach(r => {
+    const cr = Number((sm[String(r["Subject Code"]).toUpperCase()] || {}).Credits) || 0, gp = Number(r["Grade Point"]) || 0;
+    const s = r.Semester || "—"; bySem[s] = bySem[s] || { P: 0, C: 0, list: [] };
+    bySem[s].list.push({ r, cr, gp });
+    if (cr > 0) { bySem[s].P += gp * cr; bySem[s].C += cr; P += gp * cr; C += cr; }
+  });
+  return `<div class="grid g3" style="margin-bottom:16px"><div class="card hero"><div class="muted small">Cumulative GPA</div><div class="big">${C ? (P / C).toFixed(2) : "—"}</div><div class="tiny">${C} GPA credits</div></div>
+    ${Object.entries(bySem).sort().map(([s, v]) => `<div class="card"><div class="muted small">${esc(s)}</div><div class="big" style="font-size:28px">${v.C ? (v.P / v.C).toFixed(2) : "—"}</div><div class="tiny">${v.list.length} subjects</div></div>`).join("")}</div>
+  <div class="card">${Object.entries(bySem).sort().map(([s, v]) => `<h3>${esc(s)}</h3>${v.list.map(({ r, cr, gp }) => `<div class="item" data-res="${esc(r["Result ID"])}" style="cursor:pointer">
+    <div class="countbox"><b>${esc(r.Grade)}</b><span>${gp.toFixed(1)}</span></div><div class="bd"><div class="tt">${esc(r["Subject Name"] || subjName(r["Subject Code"]))}</div>
+    <div class="mt">${esc(r["Subject Code"])} · ${cr ? cr + " credits" : "non-GPA"}</div></div></div>`).join("")}`).join("") || `<div class="empty">No results yet</div>`}</div>
+  <button class="fab" id="fab">＋</button>`;
+};
 function openResForm(row) {
-  openForm({ title: row ? "Edit final grade (GPA)" : "Add final grade (GPA)", sheet: "Results", row, fields: [
+  openForm({ title: row ? "Edit result" : "Add result", sheet: "Results", row, fields: [
     { k: "Subject Code", type: "select", options: () => subjOptions(), full: true,
       onChange: f => { f.elements["Subject Name"].value = subjName(f.elements["Subject Code"].value); const s = subjMap()[f.elements["Subject Code"].value.toUpperCase()]; if (s) f.elements.Semester.value = s.Semester; } },
     { k: "Subject Name", full: true },
@@ -696,286 +639,10 @@ function openResForm(row) {
     { k: "Grade Point", type: "number", step: "0.1" },
     { k: "Semester", type: "select", options: () => semesters(), full: true }] });
 }
-
-(() => {
-  const ASSESS_SHEET = "Assessment Results";
-  const LOCAL_KEY = "uh_assess_res_v1";
-  const CATEGORIES = [
-    { id: "Viva",         ic: "🎤", col: "#a78bfa", ph: "e.g., Final Project Viva" },
-    { id: "Presentation", ic: "📊", col: "#38bdf8", ph: "e.g., Group Proposal Presentation" },
-    { id: "Mid Exam",     ic: "📝", col: "#fbbf24", ph: "e.g., Mid-Semester Exam" },
-    { id: "Practical",    ic: "🔬", col: "#34d399", ph: "e.g., Lab Practical 03" },
-    { id: "Quiz",         ic: "❓", col: "#60a5fa", ph: "e.g., In-Class Quiz 02" },
-    { id: "Assignment",   ic: "📋", col: "#818cf8", ph: "e.g., Assignment 01" },
-    { id: "Other",        ic: "📌", col: "#94a3b8", ph: "e.g., Continuous Assessment / Demo" }
-  ];
-  const CORE_CATS = ["Viva", "Presentation", "Mid Exam", "Practical", "Other"];
-  const REMARK_CHIPS = ["Distinction", "Merit", "Pass", "A+", "A", "B+", "B", "Pending"];
-
-  const catMeta = name => CATEGORIES.find(c => norm(c.id) === norm(name)) || CATEGORIES[CATEGORIES.length - 1];
-  const sheetReady = () => !!(S.data && S.data[ASSESS_SHEET] && Array.isArray(S.data[ASSESS_SHEET].headers) && S.data[ASSESS_SHEET].headers.length);
-
-  let migrating = false;
-  const getLocalAssess = () => { const arr = load(LOCAL_KEY, []); return Array.isArray(arr) ? arr : []; };
-  const setLocalAssess = list => save(LOCAL_KEY, Array.isArray(list) ? list : []);
-
-  function migrateLocalToSheet() {
-    if (migrating || !sheetReady()) return;
-    const loc = getLocalAssess();
-    if (!loc.length) return;
-    migrating = true;
-    try {
-      setLocalAssess([]);
-      loc.forEach(item => { if (item && item.ID) upsert(ASSESS_SHEET, item); });
-      toast("Assessment results synced to Google Sheet ✓");
-    } finally {
-      migrating = false;
-    }
-  }
-  function getAssessments() {
-    return (sheetReady() ? rows(ASSESS_SHEET) : getLocalAssess()).filter(r => r && r.ID);
-  }
-  function saveAssessment(obj) {
-    if (sheetReady()) { upsert(ASSESS_SHEET, obj); return; }
-    const list = getLocalAssess();
-    const idx = list.findIndex(x => String(x.ID) === String(obj.ID));
-    if (idx >= 0) list[idx] = Object.assign({}, list[idx], obj); else list.push(obj);
-    setLocalAssess(list);
-    render.force = true; render();
-  }
-  function deleteAssessment(id) {
-    if (sheetReady()) { del(ASSESS_SHEET, id); return; }
-    setLocalAssess(getLocalAssess().filter(x => String(x.ID) !== String(id)));
-    render.force = true; render();
-  }
-  function pctOf(r) {
-    if (r.Score === "" || r.Score == null || r["Max Score"] === "" || r["Max Score"] == null) return null;
-    const s = parseFloat(r.Score), m = parseFloat(r["Max Score"]);
-    if (isNaN(s) || isNaN(m) || m <= 0) return null;
-    return Math.max(0, Math.min(100, Math.round((s / m) * 100)));
-  }
-  function gradeTone(g) {
-    const s = String(g || "").trim().toUpperCase();
-    if (["A+", "A"].includes(s)) return "ok";
-    if (["A-", "B+", "B"].includes(s)) return "acc";
-    if (["B-", "C+", "C", "C-"].includes(s)) return "warn";
-    if (["D+", "D", "E", "F"].includes(s)) return "bad";
-    return "muted";
-  }
-  function dateLabel(dStr) {
-    if (!dStr) return "";
-    const d = parseD(dStr);
-    return d ? fmtD(d) : String(dStr);
-  }
-  function gpaRing(gpa) {
-    const val = gpa == null ? 0 : Math.max(0, Math.min(4, gpa));
-    const C = 2 * Math.PI * 38, off = C * (1 - val / 4);
-    const stroke = gpa == null ? "var(--line2)" : gpa >= 3.5 ? "var(--ok)" : gpa >= 2.7 ? "var(--acc)" : gpa >= 2.0 ? "var(--warn)" : "var(--bad)";
-    return `<div class="rp-ring"><svg viewBox="0 0 96 96" aria-hidden="true">
-      <circle cx="48" cy="48" r="38" class="rp-rbg"/>
-      <circle cx="48" cy="48" r="38" class="rp-rfg" style="stroke:${stroke};stroke-dasharray:${C.toFixed(2)};stroke-dashoffset:${off.toFixed(2)}"/>
-    </svg><div class="rp-rc"><b>${gpa == null ? "—" : gpa.toFixed(2)}</b><span>/ 4.00</span></div></div>`;
-  }
-  function getGpaData(semFilter) {
-    const sm = subjMap(), bySem = {};
-    let P = 0, C = 0, totalSubjects = 0;
-    rows("Results").filter(r => r && r["Result ID"]).forEach(r => {
-      const sem = String(r.Semester || "—").trim() || "—";
-      if (semFilter && sem !== semFilter) return;
-      const cr = Number((sm[String(r["Subject Code"] || "").toUpperCase()] || {}).Credits) || 0;
-      const gp = Number(r["Grade Point"]) || 0;
-      bySem[sem] = bySem[sem] || { P: 0, C: 0, list: [] };
-      bySem[sem].list.push({ r, cr, gp });
-      totalSubjects++;
-      if (cr > 0) { bySem[sem].P += gp * cr; bySem[sem].C += cr; P += gp * cr; C += cr; }
-    });
-    return { gpa: C ? P / C : null, credits: C, totalSubjects, bySem };
-  }
-  function allResultSemesters(gpaRows, assessRows) {
-    const set = new Set(semesters());
-    gpaRows.forEach(r => r.Semester && set.add(String(r.Semester).trim()));
-    assessRows.forEach(r => r.Semester && set.add(String(r.Semester).trim()));
-    return [...set].filter(Boolean).sort();
-  }
-  function renderGpaSection(gd, showSemGrid) {
-    const semEntries = Object.entries(gd.bySem).sort();
-    const semCards = showSemGrid && semEntries.length
-      ? `<div class="rp-semgrid">${semEntries.map(([s, v]) => `<div class="rp-semcard"><span class="rp-semlbl">${esc(s)}</span><b>${v.C ? (v.P / v.C).toFixed(2) : "—"}</b><small>${v.C} cr · ${v.list.length} subj</small></div>`).join("")}</div>`
-      : "";
-    const body = semEntries.length
-      ? semEntries.map(([s, v]) => `<div class="rp-group"><div class="rp-gh"><span>${esc(s)}</span><small>${v.C ? `SGPA ${(v.P / v.C).toFixed(2)} · ` : ""}${v.C} GPA cr</small></div>
-          ${v.list.map(({ r, cr, gp }) => {
-            const title = r["Subject Name"] || subjName(r["Subject Code"]) || r["Subject Code"] || "Subject";
-            const q = `${title} ${r["Subject Code"] || ""} ${r.Grade || ""} ${s}`.toLowerCase();
-            return `<div class="rp-row" data-res="${esc(r["Result ID"])}" data-search="${esc(q)}" role="button" tabindex="0">
-              <div class="rp-grade ${gradeTone(r.Grade)}"><b>${esc(r.Grade || "—")}</b><span>${gp.toFixed(1)}</span></div>
-              <div class="rp-bd"><div class="rp-tt">${esc(title)}</div><div class="rp-mt">${esc(r["Subject Code"] || "—")} · ${cr ? `${cr} credits` : "non-GPA"}</div></div>
-              <span class="rp-edit" aria-hidden="true">Edit</span></div>`;
-          }).join("")}</div>`).join("")
-      : `<div class="empty2"><div class="eic">🎓</div><b>No final grades yet</b><span>Add official semester grades here to calculate GPA.</span><button type="button" class="btn sm pri" id="rp-empty-gpa">＋ Add Final Grade</button></div>`;
-    return `<section class="card rp-sec"><div class="rp-sh"><div><h3>🎓 Final Grades <span class="pill ok rp-tag">Counts in GPA</span></h3><p class="tiny muted">Official module grades used to compute semester &amp; cumulative GPA</p></div><button type="button" class="btn sm pri" id="rp-btn-gpa">＋ Grade</button></div>${semCards}<div class="rp-list">${body}</div></section>`;
-  }
-  function renderAssessSection(list, allAssess, activeCat) {
-    const counts = { all: allAssess.length };
-    allAssess.forEach(r => { const k = catMeta(r.Category).id; counts[k] = (counts[k] || 0) + 1; });
-    const chipCats = [...new Set([...CORE_CATS, ...Object.keys(counts).filter(k => k !== "all" && counts[k] > 0)])];
-    const bySem = {};
-    list.slice().sort((a, b) => String(b.Date || "").localeCompare(String(a.Date || ""))).forEach(r => {
-      const s = String(r.Semester || "General").trim() || "General";
-      (bySem[s] = bySem[s] || []).push(r);
-    });
-    const groups = Object.entries(bySem).sort((a, b) => b[0].localeCompare(a[0]));
-    const body = groups.length
-      ? groups.map(([sem, items]) => `<div class="rp-group"><div class="rp-gh"><span>${esc(sem)}</span><small>${items.length} item${items.length === 1 ? "" : "s"} · display only</small></div>
-          ${items.map(r => {
-            const cm = catMeta(r.Category), pct = pctOf(r);
-            const hasScore = r.Score !== "" && r.Score != null, hasMax = r["Max Score"] !== "" && r["Max Score"] != null;
-            const scoreText = hasScore ? `${esc(r.Score)}${hasMax ? ` / ${esc(r["Max Score"])}` : ""}` : "";
-            const subj = r["Subject Name"] || (r["Subject Code"] ? subjName(r["Subject Code"]) : "");
-            const title = r.Title || `${cm.id}${subj ? " — " + subj : ""}`;
-            const meta = [subj && r.Title ? subj : "", r["Subject Code"] || "", dateLabel(r.Date)].filter(Boolean).join(" · ");
-            const q = `${title} ${subj} ${r["Subject Code"] || ""} ${cm.id} ${r.Grade || ""} ${r.Note || ""} ${sem}`.toLowerCase();
-            const barCol = pct == null ? cm.col : pct >= 75 ? "var(--ok)" : pct >= 50 ? "var(--acc)" : pct >= 35 ? "var(--warn)" : "var(--bad)";
-            return `<div class="rp-row rp-arow" data-ar="${esc(r.ID)}" data-search="${esc(q)}" style="--rc:${cm.col}" role="button" tabindex="0">
-              <div class="rp-cicon" title="${esc(cm.id)}">${cm.ic}</div>
-              <div class="rp-bd"><div class="rp-tt">${esc(title)}</div>
-                <div class="rp-mt"><span class="rp-catpill">${esc(cm.id)}</span><span class="rp-nogpa">No GPA</span>${meta ? `<span>${esc(meta)}</span>` : ""}</div>
-                ${r.Note ? `<div class="rp-note">${esc(r.Note)}</div>` : ""}
-                ${pct != null ? `<div class="rp-bar"><i style="width:${pct}%;background:${barCol}"></i></div>` : ""}</div>
-              <div class="rp-score">${scoreText ? `<b>${scoreText}</b>` : (r.Grade ? `<b>${esc(r.Grade)}</b>` : `<b>—</b>`)}
-                <span class="rp-subscore">${pct != null ? `${pct}%` : ""}${pct != null && r.Grade ? " · " : ""}${scoreText && r.Grade ? esc(r.Grade) : (!scoreText && !r.Grade ? "Tap to edit" : "")}</span></div></div>`;
-          }).join("")}</div>`).join("")
-      : `<div class="empty2"><div class="eic">📋</div><b>No assessment results here</b><span>Track Viva, Presentation, Mid Exam, Practical &amp; other marks here — display only, never in GPA.</span><button type="button" class="btn sm pri" id="rp-empty-assess">＋ Add Assessment</button></div>`;
-    const syncNote = (!sheetReady() && S.settings && S.settings.apiUrl)
-      ? `<span class="pill warn rp-syncpill" title="Deploy updated Code.gs to sync this tab to Google Sheets">Local only · update Code.gs</span>` : "";
-    return `<section class="card rp-sec rp-assess"><div class="rp-sh"><div><h3>📋 Assessments <span class="pill rp-tag-nogpa">Display only · Not in GPA</span> ${syncNote}</h3><p class="tiny muted">Viva, Presentation, Mid Exam, Practical &amp; other scores — kept strictly out of GPA</p></div><button type="button" class="btn sm pri" id="rp-btn-assess">＋ Assessment</button></div>
-      <div class="rp-chips" role="tablist" aria-label="Filter by assessment type"><button type="button" class="chip ${activeCat === "all" ? "on" : ""}" data-rcat="all">All <i>${counts.all}</i></button>
-      ${chipCats.map(c => { const cm = catMeta(c); return `<button type="button" class="chip ${activeCat === c ? "on" : ""}" data-rcat="${esc(c)}">${cm.ic} ${esc(c)}${counts[c] ? ` <i>${counts[c]}</i>` : ""}</button>`; }).join("")}</div><div class="rp-list">${body}</div></section>`;
-  }
-  function openAssessForm(row) {
-    const isNew = !row || !row.ID;
-    const cur = Object.assign({ ID: "", "Subject Code": "", "Subject Name": "", Category: "Viva", Title: "", Score: "", "Max Score": "", Grade: "", Date: todayStr(), Semester: currentSem() || "", Note: "" }, row || {});
-    const cm0 = catMeta(cur.Category), subjOpts = subjOptions(), semOpts = semesters();
-    $("#sheet").innerHTML = `<h2>${isNew ? "Add Assessment Result" : "Edit Assessment Result"}</h2>
-      <div class="rp-banner">ℹ️ <b>Display only</b> — Viva, Presentation, Mid Exam, Practical &amp; other scores are <b>never</b> counted in GPA.</div>
-      <form id="rp-afrm"><div class="fgrid">
-        <div class="f full"><span>Type</span><div class="rp-pick">${CATEGORIES.map(c => `<button type="button" class="rp-pbtn ${norm(cur.Category) === norm(c.id) ? "on" : ""}" data-pcat="${esc(c.id)}" style="--rc:${c.col}">${c.ic} ${esc(c.id)}</button>`).join("")}</div><input type="hidden" name="Category" value="${esc(cm0.id)}"></div>
-        <label class="f full"><span>Subject (optional — auto-fills name &amp; semester)</span><select name="Subject Code"><option value="">— General / Not linked —</option>
-          ${subjOpts.map(([val, lab]) => `<option value="${esc(val)}" ${String(val) === String(cur["Subject Code"]) ? "selected" : ""}>${esc(lab)}</option>`).join("")}
-          ${cur["Subject Code"] && !subjOpts.some(([v]) => String(v) === String(cur["Subject Code"])) ? `<option value="${esc(cur["Subject Code"])}" selected>${esc(cur["Subject Code"])}</option>` : ""}</select></label>
-        <label class="f full"><span>Subject Name</span><input type="text" name="Subject Name" value="${esc(cur["Subject Name"])}" placeholder="e.g., Database Systems"></label>
-        <label class="f full"><span>Assessment Title</span><input type="text" name="Title" value="${esc(cur.Title)}" placeholder="${esc(cm0.ph)}"></label>
-        <label class="f"><span>Score / Mark</span><input type="text" inputmode="decimal" name="Score" value="${esc(cur.Score)}" placeholder="e.g., 18"></label>
-        <label class="f"><span>Out of (Max Score)</span><input type="text" inputmode="decimal" name="Max Score" value="${esc(cur["Max Score"])}" placeholder="e.g., 20"></label>
-        <div class="f full rp-pctprev" id="rp-pctprev" hidden></div>
-        <label class="f full"><span>Grade / Remark (optional)</span><input type="text" name="Grade" value="${esc(cur.Grade)}" placeholder="e.g., A, Pass, Distinction, Pending">
-          <div class="rp-quickg">${REMARK_CHIPS.map(g => `<button type="button" class="rp-gchip" data-qg="${esc(g)}">${esc(g)}</button>`).join("")}</div></label>
-        <label class="f"><span>Date</span><input type="date" name="Date" value="${esc(String(cur.Date || "").slice(0, 10))}"></label>
-        <label class="f"><span>Semester</span><select name="Semester"><option value="">General</option>
-          ${semOpts.map(s => `<option value="${esc(s)}" ${String(s) === String(cur.Semester) ? "selected" : ""}>${esc(s)}</option>`).join("")}
-          ${cur.Semester && !semOpts.includes(cur.Semester) ? `<option value="${esc(cur.Semester)}" selected>${esc(cur.Semester)}</option>` : ""}</select></label>
-        <label class="f full"><span>Note / Feedback (optional)</span><textarea name="Note" rows="2" placeholder="Optional comments from examiner or reminder…">${esc(cur.Note)}</textarea></label>
-      </div><div class="row wrap" style="margin-top:12px;gap:8px">${!isNew ? `<button type="button" class="btn dan" id="rp-adel">🗑 Delete</button>` : ""}<span class="sp"></span>
-        <button type="button" class="btn" id="rp-acan">Cancel</button><button type="submit" class="btn pri">Save Result</button></div></form>`;
-    $("#modal").classList.add("on");
-    $("#sheet").onkeydown = e => { if (e.key === "Escape") closeModal(); };
-    const form = $("#rp-afrm"), catInp = form.elements.Category, titleInp = form.elements.Title;
-    const subjSel = form.elements["Subject Code"], subjNameInp = form.elements["Subject Name"], semSel = form.elements.Semester;
-    const scoreInp = form.elements.Score, maxInp = form.elements["Max Score"], gradeInp = form.elements.Grade, pctBox = $("#rp-pctprev");
-    const updPct = () => {
-      const s = parseFloat(scoreInp.value), m = parseFloat(maxInp.value);
-      if (scoreInp.value.trim() !== "" && maxInp.value.trim() !== "" && !isNaN(s) && !isNaN(m) && m > 0) {
-        const p = Math.max(0, Math.min(100, Math.round((s / m) * 100)));
-        pctBox.hidden = false;
-        pctBox.innerHTML = `<span>Calculated percentage: <b>${p}%</b></span><div class="rp-bar"><i style="width:${p}%;background:${p >= 75 ? "var(--ok)" : p >= 50 ? "var(--acc)" : p >= 35 ? "var(--warn)" : "var(--bad)"}"></i></div>`;
-      } else pctBox.hidden = true;
-    };
-    updPct(); scoreInp.oninput = updPct; maxInp.oninput = updPct;
-    $$("[data-pcat]", form).forEach(btn => btn.onclick = () => {
-      catInp.value = btn.dataset.pcat; titleInp.placeholder = catMeta(catInp.value).ph;
-      $$("[data-pcat]", form).forEach(b => b.classList.toggle("on", b === btn));
-    });
-    $$("[data-qg]", form).forEach(btn => btn.onclick = () => { gradeInp.value = gradeInp.value.trim() === btn.dataset.qg ? "" : btn.dataset.qg; });
-    subjSel.onchange = () => {
-      const code = subjSel.value; if (!code) return;
-      subjNameInp.value = subjName(code);
-      const sm = subjMap()[code.toUpperCase()]; if (sm && sm.Semester) semSel.value = sm.Semester;
-    };
-    $("#rp-acan").onclick = closeModal;
-    if ($("#rp-adel")) $("#rp-adel").onclick = () => { if (!confirm("Delete this assessment result?")) return; deleteAssessment(cur.ID); closeModal(); toast("Assessment deleted"); };
-    form.onsubmit = e => {
-      e.preventDefault();
-      const obj = {
-        ID: cur.ID || ("ar_" + uid()), "Subject Code": subjSel.value.trim(), "Subject Name": subjNameInp.value.trim(),
-        Category: catInp.value.trim() || "Other", Title: titleInp.value.trim(), Score: scoreInp.value.trim(),
-        "Max Score": maxInp.value.trim(), Grade: gradeInp.value.trim(), Date: form.elements.Date.value || todayStr(),
-        Semester: semSel.value.trim(), Note: form.elements.Note.value.trim()
-      };
-      if (!obj.Title && !obj["Subject Name"] && !obj.Score && !obj.Grade) return toast("Enter a title, subject, score, or grade");
-      saveAssessment(obj); closeModal(); toast(isNew ? "Assessment saved (not in GPA) ✓" : "Assessment updated ✓");
-    };
-  }
-  function openAddChooser() {
-    $("#sheet").innerHTML = `<h2>Add Result</h2><div class="rp-choose">
-      <button type="button" class="rp-chbtn" id="rp-ch-assess"><span class="rp-ch-ic">🎤</span><div><b>Assessment Result</b><small>Viva, Presentation, Mid Exam, Practical or Other · Display only (No GPA)</small></div></button>
-      <button type="button" class="rp-chbtn" id="rp-ch-gpa"><span class="rp-ch-ic">🎓</span><div><b>Final Module Grade</b><small>Official subject grade · Used to calculate Semester &amp; Cumulative GPA</small></div></button>
-    </div><div class="row" style="margin-top:12px"><span class="sp"></span><button type="button" class="btn" id="rp-ch-can">Cancel</button></div>`;
-    $("#modal").classList.add("on");
-    $("#rp-ch-assess").onclick = () => openAssessForm();
-    $("#rp-ch-gpa").onclick = () => openResForm();
-    $("#rp-ch-can").onclick = closeModal;
-  }
-  function applyLiveSearch(q) {
-    const f = String(q || "").trim().toLowerCase();
-    $$("#view .rp-row").forEach(el => { el.hidden = !(!f || (el.dataset.search || "").includes(f)); });
-    $$("#view .rp-group").forEach(g => { g.hidden = !$$(".rp-row", g).some(el => !el.hidden); });
-  }
-
-  VIEWS.results = () => {
-    const tab = ["all", "gpa", "assess"].includes(S.ui.resTab) ? S.ui.resTab : "all";
-    const semF = S.ui.resSem || "", catF = S.ui.resCat || "all", q = S.ui.resQ || "";
-    const rawGpa = rows("Results").filter(r => r && r["Result ID"]);
-    const rawAssess = getAssessments();
-    const semList = allResultSemesters(rawGpa, rawAssess);
-    const gd = getGpaData(semF);
-    const semAssess = rawAssess.filter(r => !semF || String(r.Semester || "General").trim() === semF);
-    const filtAssess = catF === "all" ? semAssess : semAssess.filter(r => norm(catMeta(r.Category).id) === norm(catF));
-    const pcts = semAssess.map(pctOf).filter(p => p != null);
-    const avgPct = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
-    return `<div class="rp-wrap"><div class="rp-kpi">
-      <div class="card rp-hero">${gpaRing(gd.gpa)}<div class="rp-herotx"><span class="rp-eyebrow">${semF ? esc(semF) + " GPA" : "Cumulative GPA"}</span><div class="rp-big">${gd.gpa == null ? "—" : gd.gpa.toFixed(2)}</div><span class="tiny muted">${gd.credits} GPA credits · ${gd.totalSubjects} final grade${gd.totalSubjects === 1 ? "" : "s"}</span></div></div>
-      <div class="card rp-stat"><span class="rp-eyebrow">Assessments (No GPA)</span><div class="rp-statv">${semAssess.length}</div><span class="tiny muted">Viva, Mid, Practical &amp; more</span></div>
-      <div class="card rp-stat"><span class="rp-eyebrow">Assessment Avg (No GPA)</span><div class="rp-statv">${avgPct == null ? "—" : avgPct + "%"}</div><span class="tiny muted">${pcts.length ? `From ${pcts.length} scored item${pcts.length === 1 ? "" : "s"}` : "Add score + max to track %"}</span></div>
-    </div><div class="rp-toolbar"><div class="rp-tabs" role="tablist">
-      <button type="button" class="rp-tab ${tab === "all" ? "on" : ""}" data-rtab="all" role="tab" aria-selected="${tab === "all"}">Overview</button>
-      <button type="button" class="rp-tab ${tab === "assess" ? "on" : ""}" data-rtab="assess" role="tab" aria-selected="${tab === "assess"}">Assessments <i>${semAssess.length}</i></button>
-      <button type="button" class="rp-tab ${tab === "gpa" ? "on" : ""}" data-rtab="gpa" role="tab" aria-selected="${tab === "gpa"}">GPA Grades <i>${gd.totalSubjects}</i></button>
-    </div><div class="rp-filters"><select id="res-sem" aria-label="Filter semester"><option value="">All semesters</option>
-      ${semList.map(s => `<option value="${esc(s)}" ${s === semF ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
-      <input type="search" id="res-q" placeholder="Search subject or assessment…" value="${esc(q)}"></div></div>
-    ${tab === "all" || tab === "assess" ? renderAssessSection(filtAssess, semAssess, catF) : ""}
-    ${tab === "all" || tab === "gpa" ? renderGpaSection(gd, tab === "gpa" || !semF) : ""}
-    <button type="button" class="fab" id="fab" title="Add result">＋</button></div>`;
-  };
-
-  BIND.results = () => {
-    const tab = ["all", "gpa", "assess"].includes(S.ui.resTab) ? S.ui.resTab : "all";
-    const redo = () => { render.force = true; render(); };
-    if (sheetReady() && getLocalAssess().length) setTimeout(migrateLocalToSheet, 50);
-    $$("[data-rtab]").forEach(b => b.onclick = () => { if (S.ui.resTab !== b.dataset.rtab) { S.ui.resTab = b.dataset.rtab; redo(); } });
-    $$("[data-rcat]").forEach(b => b.onclick = () => { S.ui.resCat = b.dataset.rcat; redo(); });
-    const semEl = $("#res-sem"); if (semEl) semEl.onchange = () => { S.ui.resSem = semEl.value; redo(); };
-    const qEl = $("#res-q"); if (qEl) { qEl.oninput = () => { S.ui.resQ = qEl.value; applyLiveSearch(qEl.value); }; if (S.ui.resQ) applyLiveSearch(S.ui.resQ); }
-    const bindRow = (sel, fn) => $$(sel).forEach(el => { el.onclick = () => fn(el); el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(el); } }; });
-    bindRow("[data-res]", el => { const r = rows("Results").find(x => String(x["Result ID"]) === String(el.dataset.res)); if (r) openResForm(r); });
-    bindRow("[data-ar]", el => { const r = getAssessments().find(x => String(x.ID) === String(el.dataset.ar)); if (r) openAssessForm(r); });
-    ["#rp-btn-gpa", "#rp-empty-gpa"].forEach(s => { const b = $(s); if (b) b.onclick = () => openResForm(); });
-    ["#rp-btn-assess", "#rp-empty-assess"].forEach(s => { const b = $(s); if (b) b.onclick = () => openAssessForm(); });
-    const fab = $("#fab"); if (fab) fab.onclick = () => { if (tab === "gpa") openResForm(); else if (tab === "assess") openAssessForm(); else openAddChooser(); };
-  };
-
-  window.UniResultsPro = { openAssessForm, getAssessments, migrate: migrateLocalToSheet };
-})();
+BIND.results = () => {
+  $$("[data-res]").forEach(b => b.onclick = () => openResForm(rows("Results").find(r => r["Result ID"] === b.dataset.res)));
+  $("#fab").onclick = () => openResForm();
+};
 
 // ── Materials
 VIEWS.materials = () => {
@@ -1266,8 +933,8 @@ BIND.settings = () => {
   $("#sTest").onclick = async () => {
     const url = $("#sUrl").value.trim();
     if (!url) return toast("Paste the URL first");
-    const j = await gasPing(url);
-    toast(j ? "✅ Connected to UniHelp v" + j.version : "❌ Can't reach it — deploy as Execute as: Me, Access: Anyone, and use the /exec URL");
+    try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "action=ping"); const j = await r.json(); toast(j.ok ? "✅ Connected to UniHelp v" + j.version : "Server replied but not OK"); }
+    catch (e) { toast("❌ Can't reach it: " + e.message); }
   };
   $("#sSemSave").onclick = () => {
     const sm = rows("SemSettings")[0], at = rows("AtSettings")[0];
@@ -1289,7 +956,7 @@ BIND.settings = () => {
   $("#sReset").onclick = () => {
     if (S.outbox.length && !confirm(`${S.outbox.length} changes are not synced yet and will be LOST. Continue?`)) return;
     if (!confirm("Clear all local data? (Your Google Sheet is not touched.)")) return;
-    if (_saveT) { clearTimeout(_saveT); _saveT = 0; } _dataVer++; localStorage.removeItem(K.data); localStorage.removeItem(K.outbox); S.data = {}; S.outbox = []; render.force = true; render(); toast("Cleared — sync to reload");
+    localStorage.removeItem(K.data); localStorage.removeItem(K.outbox); S.data = {}; S.outbox = []; render.force = true; render(); toast("Cleared — sync to reload");
   };
 };
 
@@ -1388,7 +1055,7 @@ function tick() {
   $("#zentime").textContent = clock; $("#zenmode").textContent = MODE_LABEL[T.st.mode];
   updMini();
 }
-setInterval(() => { if (!document.hidden && T.st.running) tick(); }, 500);
+setInterval(() => tick(), 250);
 function updMini() {
   const m = $("#minitimer");
   const show = (T.st.running || (T.st.remaining !== null && T.st.remaining !== undefined)) && route() !== "focus";
@@ -1569,7 +1236,6 @@ function normalizeData(d) {
   return o;
 }
 function mergeServer(d) {
-  _dataVer++;
   d = normalizeData(d);
   if (!(d["Holidays"] && d["Holidays"].rows.length) && rows("Holidays").length) d["Holidays"] = S.data["Holidays"]; // keep cached holidays if the server could not fetch them
   const local = rows("Main Table").length, srv = (d["Main Table"] || { rows: [] }).rows.length;
@@ -1945,7 +1611,7 @@ function openSubjectForm(row) {
   if (!row) form.addEventListener("submit", e => { if (subjMap()[form.elements.SubjectCode.value.trim().toUpperCase()]) { e.preventDefault(); e.stopImmediatePropagation(); toast("That subject code already exists"); } }, true);
   if (row && $("#xdel")) $("#xdel").onclick = () => {
     const c = String(row.SubjectCode).toUpperCase(), u = (n, f) => rows(n).filter(r => String(r[f]).toUpperCase() === c).length;
-    const n = u("Main Table", "Subject") + u("Timetable", "Subject Code") + u("ExtraLec", "Subject Code") + u("Attendance", "Subject Code") + u("Results", "Subject Code") + u("Assessment Results", "Subject Code") + u("Teacher", "Subject");
+    const n = u("Main Table", "Subject") + u("Timetable", "Subject Code") + u("ExtraLec", "Subject Code") + u("Attendance", "Subject Code") + u("Results", "Subject Code") + u("Teacher", "Subject");
     if (n) return alert(`Cannot delete: ${n} records still use this subject (tasks, timetable, attendance, results or lecturers). Remove or move them first.`);
     if (typed(`Delete subject ${row.SubjectCode}?`)) { del("Subject", row.SubjectCode); closeModal(); toast("Deleted (see Settings → Change history)"); }
   };
@@ -2152,17 +1818,12 @@ $("#syncbtn").onclick = () => sync(true);
 window.addEventListener("online", () => { updSync(); sync(); });
 window.addEventListener("offline", updSync);
 setInterval(() => sync(), 3 * 60 * 1000);
-let _lastVisSync = 0;
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    if (T.st.running) tick();
-    if (Date.now() - _lastVisSync > 45000) { _lastVisSync = Date.now(); sync(); }
-  }
-});
+setInterval(() => { if (route() === "home") { render.force = true; render(); } }, 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sync(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => { });
 // finished while the app was closed?
 if (T.st.running && Date.now() >= T.st.endAt) setTimeout(() => { if (T.st.running && Date.now() >= T.st.endAt) T.complete(); }, 500);
-buildNav(); render.force = true; render();
+buildNav(); render.force = true; render(); sync();
 ;
 /* ═════════════════ v6.js ═════════════════ */
 /* UniHelp v6 add-on (loads after app.js)
@@ -2188,8 +1849,7 @@ agenda = d => _ag(d).map(a => (a.kind === "lec" || a.kind === "extra") && kind(a
 
 // "CODE·P" / "CODE·L" resolve to "Name (Practical)" / "Name (Lecture)" so charts show proper names
 const _sm = subjMap;
-const _smDone = new WeakSet();
-subjMap = () => { const m = _sm(); if (_smDone.has(m)) return m; _smDone.add(m); Object.keys(m).forEach(k => { const n = m[k].SubjectName;
+subjMap = () => { const m = _sm(); Object.keys(m).forEach(k => { const n = m[k].SubjectName;
   m[k + "·P"] = { ...m[k], SubjectName: n + " (Practical)" }; m[k + "·L"] = { ...m[k], SubjectName: n + " (Lecture)" }; }); return m; };
 
 // Home keeps the combined per-subject numbers; the Attendance page asks for the split version
@@ -3313,42 +2973,18 @@ function pushDiff(sheet, want) {
 }
 function saveP() {
   save(PK, P);
-  if (!serverReady() || P.syncing || !P.mig) return;   // never diff before the sheet has been loaded
+  if (!serverReady() || P.syncing) return;
   P.syncing = true;
   try { pushDiff("Sleep", P.sleep.map(sleepRow)); pushDiff("Distraction", P.dist.slice(-1000).map(distRow)); pushDiff("PomoQueue", P.pq.map(pqRow)); pushDiff("PlusSettings", [setRow()]); }
   finally { P.syncing = false; }
 }
-if (!P.delFix) {   // one time: drop wrong deletes still waiting to be sent
-  S.outbox = S.outbox.filter(o => !(o.type === "delete" && ["Sleep", "Distraction", "PomoQueue", "PlusSettings"].includes(o.sheet)));
-  P.delFix = 1; save(K.outbox, S.outbox); save(PK, P);
-}
-let _hVer = -1, _hSl = null, _hDi = null, _hPq = null, _hSt = null;
-function hydrate() {            // sheet → memory (runs before render when sheet data changed)
-  if (__UH_BOOT || !serverReady() || P.syncing) return;
-  if (!P.mig) {
-    P.syncing = true;
-    try {
-      P.mig = 1;
-      P.planL.forEach(r => upsert("Semester Plan", r));
-      P.breakL.forEach(r => upsert("Break Weeks", r));
-      P.planL = []; P.breakL = [];
-      save(PK, P);
-      // first connection: only add this device's records, never delete or overwrite what the sheet has
-      [["Sleep", P.sleep.map(sleepRow)], ["Distraction", P.dist.slice(-1000).map(distRow)], ["PomoQueue", P.pq.map(pqRow)], ["PlusSettings", [setRow()]]].forEach(([n, list]) => {
-        const have = new Set(rows(n).map(r => String(r.ID)));
-        list.forEach(w => { if (!have.has(String(w.ID))) upsert(n, w); });
-      });
-    } finally {
-      P.syncing = false;
-    }
-  }
-  const rSl = rows("Sleep"), rDi = rows("Distraction"), rPq = rows("PomoQueue"), rSt = rows("PlusSettings");
-  if (_hVer === _dataVer && rSl === _hSl && rDi === _hDi && rPq === _hPq && rSt === _hSt) return;
-  _hVer = _dataVer; _hSl = rSl; _hDi = rDi; _hPq = rPq; _hSt = rSt;
-  P.sleep = rSl.map(fromSleep);
-  P.dist = rDi.map(fromDist).sort((a, b) => a.t - b.t).slice(-1000);
-  P.pq = rPq.map(fromPq).sort((a, b) => a.s - b.s);
-  const st = rSt[0];
+function hydrate() {            // sheet → memory (runs before every render)
+  if (!serverReady() || P.syncing) return;
+  if (!P.mig) { P.mig = 1; P.planL.forEach(r => upsert("Semester Plan", r)); P.breakL.forEach(r => upsert("Break Weeks", r)); P.planL = []; P.breakL = []; saveP(); return; }   // first time: push what this device already had
+  P.sleep = rows("Sleep").map(fromSleep);
+  P.dist = rows("Distraction").map(fromDist).sort((a, b) => a.t - b.t).slice(-1000);
+  P.pq = rows("PomoQueue").map(fromPq).sort((a, b) => a.s - b.s);
+  const st = rows("PlusSettings")[0];
   if (st) { const n = (v, d) => { const x = parseFloat(v); return isNaN(x) ? d : x; }; P.set.sleepH = n(st["Sleep Hours"], 8); P.set.freeH = n(st["Free Hours"], 3); P.set.wake = String(st["Wake Time"] || "06:00").slice(0, 5); P.auto = String(st["Auto Next"]) === "1"; }
   save(PK, P);
 }
@@ -3599,7 +3235,7 @@ function deadlineCard(max = 8) {
     <div style="text-align:right"><div class="cd ${cdCls(t - Date.now())}" data-cd="${t}">${fmtCd(t - Date.now())}</div></div>
     <div class="acts"><button class="btn sm" data-focus="${esc(r.ID)}" title="Focus on this">▶</button></div></div>`).join("") : `<div class="empty">No upcoming deadlines 🎉</div>`}</div>`;
 }
-setInterval(() => { if (document.hidden) return; const els = $$("[data-cd]"); if (!els.length) return; const now = Date.now(); els.forEach(el => { const ms = Number(el.dataset.cd) - now; const t = ms <= 0 ? "now" : fmtCd(ms); if (el.textContent !== t) el.textContent = t; el.className = "cd " + cdCls(ms); }); }, 1000);
+setInterval(() => $$("[data-cd]").forEach(el => { const ms = Number(el.dataset.cd) - Date.now(); const t = ms <= 0 ? "now" : fmtCd(ms); if (el.textContent !== t) el.textContent = t; el.className = "cd " + cdCls(ms); }), 1000);
 
 // ═════════ 6b. ACADEMIC STRESS INDICATOR ═════════
 function stress() {
@@ -4124,12 +3760,12 @@ const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 
 const planRows = () => serverReady() ? rows("Semester Plan") : P.planL;
 const breakRows = () => serverReady() ? rows("Break Weeks") : P.breakL;
 const PHC = { "Lectures": "#5b8cff", "Study Leave": "#fbbf24", "Exams": "#fb7185", "Vacation": "#34d399", "Break week": "#f472b6" };
-let _pcSem = null, _pcVer = -1, _pcPlan = null, _pcBrk = null, _pcAt = null, _pcLenP = -1, _pcLenB = -1, _pcVal = null;
+let _pcSig = "", _pcVal = null;
 function semPlan(sem = currentSem()) {
-  const pr = planRows(), br0 = breakRows(), at = rows("AtSettings")[0];
-  if (sem === _pcSem && _pcVer === _dataVer && pr === _pcPlan && br0 === _pcBrk && at === _pcAt && pr.length === _pcLenP && br0.length === _pcLenB) return _pcVal;
-  _pcSem = sem; _pcVer = _dataVer; _pcPlan = pr; _pcBrk = br0; _pcAt = at; _pcLenP = pr.length; _pcLenB = br0.length; _pcVal = null;
-  const row = pr.find(r => String(r.Semester || "").trim() === sem) || null;
+  const sig = JSON.stringify([sem, planRows(), breakRows(), rows("AtSettings")[0]]);
+  if (sig === _pcSig) return _pcVal;
+  _pcSig = sig; _pcVal = null;
+  const row = planRows().find(r => String(r.Semester || "").trim() === sem) || null, at = rows("AtSettings")[0];
   const start = parseD(row ? row["Lecture Start"] : at && at["Semester Start Date"]); if (!start) return null;
   const nz = (k, d) => row ? num(row[k], d) : d;
   const weeks = Math.max(1, nz("Lecture Weeks", 14)), sl = Math.max(0, nz("Study Leave Weeks", 1)), ex = Math.max(0, nz("Exam Weeks", 2)), vac = Math.max(0, nz("Vacation Weeks", 4));
@@ -4541,13 +4177,7 @@ const resultLines = () => {
     if (cr) { g[s] = g[s] || [0, 0]; g[s][0] += gp * cr; g[s][1] += cr; P += gp * cr; C += cr; }
     return `${s}: ${subj(r["Subject Code"])} grade ${r.Grade} (${gp}), ${cr || "non-GPA"} credits`;
   });
-  const assess = (window.UniResultsPro ? UniResultsPro.getAssessments() : rows("Assessment Results").filter(r => r.ID)).map(r =>
-    `[DISPLAY ONLY — NOT IN GPA] ${r.Semester || "?"} ${r.Category || "Other"}: ${r.Title || ""}${r["Subject Code"] ? " " + subj(r["Subject Code"]) : (r["Subject Name"] ? " " + r["Subject Name"] : "")} — ${r.Score !== "" && r.Score != null ? r.Score + (r["Max Score"] ? "/" + r["Max Score"] : "") : ""}${r.Grade ? " " + r.Grade : ""}${r.Date ? " (" + r.Date + ")" : ""}`
-  );
-  return [
-    ...(list.length ? [`Cumulative GPA ${C ? (P / C).toFixed(2) : "?"} over ${C} credits`, ...Object.entries(g).map(([s, [p, c]]) => `${s} GPA ${(p / c).toFixed(2)}`), ...list] : []),
-    ...assess
-  ];
+  return list.length ? [`Cumulative GPA ${C ? (P / C).toFixed(2) : "?"} over ${C} credits`, ...Object.entries(g).map(([s, [p, c]]) => `${s} GPA ${(p / c).toFixed(2)}`), ...list] : [];
 };
 const focusLines = () => {
   const f = focusStats(), p = S.settings.pomo, since = ymd(new Date(Date.now() - 29 * 864e5)), by = {};
@@ -5225,7 +4855,6 @@ render = function () {
 };
 render.force = _render.force;
 setInterval(() => {
-  if (document.hidden) return;
   const now = Date.now();
   $$("[data-t]").forEach(el => { const t = cdText(Number(el.dataset.t) - now); if (el.textContent !== t) el.textContent = t; });
   $$("[data-due]").forEach(el => { const ms = Number(el.dataset.due) - now, t = ms > 0 ? "in " + cdText(ms) : "Now"; if (el.textContent !== t) el.textContent = t; });
@@ -6541,12 +6170,10 @@ function syncFocusUI() {
   if (PIP.floating) PIP.updateFloat();
 }
 setInterval(() => {
-  if (document.hidden) return;
-  const zenOn = $("#zen") && $("#zen").classList.contains("on");
-  if ((T.st.running && (route() === "focus" || zenOn)) || PIP.active()) {
+  if (route() === "focus" || ($("#zen") && $("#zen").classList.contains("on")) || PIP.active()) {
     syncFocusUI();
   }
-}, 500);
+}, 250);
 
 // Protect active text inputs on #focus from background sync re-renders
 const _prevRender = render;
@@ -8258,7 +7885,7 @@ function ensureShellEnhancements() {
   // 1. Brand header with collapse button
   const brand = $(".brand");
   if (brand && !$("#uh-stog")) {
-    brand.innerHTML = `<img src="icons/icon-192.png" alt=""><span class="uh-btxt">UniHelp<span class="uh-bver">v12.5</span></span><button type="button" class="uh-stog" id="uh-stog" title="Toggle compact sidebar">${ICO.collapse}</button>`;
+    brand.innerHTML = `<img src="icons/icon-192.png" alt=""><span class="uh-btxt">UniHelp<span class="uh-bver">v12.0</span></span><button type="button" class="uh-stog" id="uh-stog" title="Toggle compact sidebar">${ICO.collapse}</button>`;
     $("#uh-stog").onclick = () => setUI({ sideMini: !getUI().sideMini });
   }
 
@@ -8954,7 +8581,7 @@ function setSecurityHTML() {
         <button type="button" class="btn" id="sExp">Export JSON Backup</button>
         <button type="button" class="btn dan" id="sReset">Clear Local Data</button>
       </div>
-      <div class="tiny" style="margin-top:10px">UniHelp v12.5 · Offline-first PWA · All personal data stays in your browser &amp; Google Sheet.</div>
+      <div class="tiny" style="margin-top:10px">UniHelp v12.0 · Offline-first PWA · All personal data stays in your browser &amp; Google Sheet.</div>
     </div>
     <div class="card">
       <div class="uh-set-head"><h2>♻️ Protected Change History</h2><span class="pill">${t.length}</span></div>
@@ -9081,8 +8708,8 @@ BIND.settings = () => {
   if ($("#sTest")) $("#sTest").onclick = async () => {
     const url = $("#sUrl").value.trim();
     if (!url) return toast("Paste the URL first");
-    const j = await gasPing(url);
-    toast(j ? "✅ Connected to UniHelp v" + j.version : "❌ Can't reach it — deploy as Execute as: Me, Access: Anyone, and use the /exec URL");
+    try { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "action=ping"); const j = await r.json(); toast(j.ok ? "✅ Connected to UniHelp v" + j.version : "Server replied but not OK"); }
+    catch (e) { toast("❌ Can't reach it: " + e.message); }
   };
   if ($("#uh-syncnow")) $("#uh-syncnow").onclick = () => sync(true);
 
@@ -9134,7 +8761,7 @@ BIND.settings = () => {
       if (!o.key) return toast("Paste your Gemini API key first");
       toast("Testing Gemini key…");
       try {
-        const m = o.model || o.autoModel || "gemini-3.5-flash-lite";
+        const m = o.model || o.autoModel || "gemini-2.5-flash-lite";
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(o.key)}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Reply OK" }] }], generationConfig: { maxOutputTokens: 16 } })
@@ -9187,7 +8814,7 @@ BIND.settings = () => {
     closeModal();
     if (S.outbox.length && !confirm(`${S.outbox.length} unsynced changes will be LOST. Continue?`)) return;
     if (!confirm("Clear all local data? (Your Google Sheet is not touched.)")) return;
-    if (_saveT) { clearTimeout(_saveT); _saveT = 0; } _dataVer++; localStorage.removeItem(K.data); localStorage.removeItem(K.outbox); S.data = {}; S.outbox = [];
+    localStorage.removeItem(K.data); localStorage.removeItem(K.outbox); S.data = {}; S.outbox = [];
     render.force = true; render(); toast("Local data cleared — sync to reload");
   };
 };
@@ -9207,7 +8834,7 @@ function openCommandPalette() {
     { ic: "📊", name: "Insights · Analytics", run: () => location.hash = "#analytics" },
     { ic: "🎓", name: "Insights · Attendance",run: () => location.hash = "#attendance" },
     { ic: "😴", name: "Insights · Sleep",     run: () => location.hash = "#sleep" },
-    { ic: "🏆", name: "Results & Assessments", run: () => location.hash = "#results" },
+    { ic: "🏆", name: "Results & GPA",        run: () => location.hash = "#results" },
     { ic: "✦",  name: "AI Coach",             run: () => location.hash = "#coach" },
     { ic: "👨‍🏫", name: "Subjects & Lecturers", run: () => location.hash = "#people" },
     { ic: "⚙️", name: "Settings (Unified)",   run: () => location.hash = "#settings" },
@@ -9251,47 +8878,39 @@ document.addEventListener("keydown", e => {
 });
 
 // ───────── Render Hook: Active Hub Highlight, Badge Sync & Smooth Transitions ─────────
-let lastModernRoute = "", _inRender = false;
+let lastModernRoute = "";
 const _modRender = render;
 render = function () {
-  if (__UH_BOOT) return;
-  if (_inRender) { scheduleRender(!!render.force); render.force = false; return; }
-  _inRender = true;
-  try {
-    _modRender.apply(this, arguments);
-    const r = ROUTES[route()] ? route() : "home";
-    const parent = activeNavKey(r);
+  _modRender.apply(this, arguments);
+  const r = ROUTES[route()] ? route() : "home";
+  const parent = activeNavKey(r);
 
-    // Sync active highlight on grouped sidebar & mobile dock
-    $$("#sidenav [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === parent));
-    const inDock = DOCK_ITEMS.includes(parent);
-    $$("#bnav [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === parent || (!inDock && a.dataset.r === "more")));
+  // Sync active highlight on grouped sidebar & mobile dock
+  $$("#sidenav [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === parent));
+  const inDock = DOCK_ITEMS.includes(parent);
+  $$("#bnav [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === parent || (!inDock && a.dataset.r === "more")));
 
-    // Update pending task badge
-    const tkb = $("#uh-tkb");
-    if (tkb) {
-      const n = pendingTaskCount();
-      tkb.hidden = !n;
-      tkb.textContent = n > 99 ? "99+" : n;
-    }
+  // Update pending task badge
+  const tkb = $("#uh-tkb");
+  if (tkb) {
+    const n = pendingTaskCount();
+    tkb.hidden = !n;
+    tkb.textContent = n > 99 ? "99+" : n;
+  }
 
-    // Smooth route entrance transition
-    const v = $("#view");
-    if (v && r !== lastModernRoute) {
-      lastModernRoute = r;
-      v.classList.remove("uh-enter");
-      requestAnimationFrame(() => requestAnimationFrame(() => v.classList.add("uh-enter")));
-    }
-  } finally {
-    _inRender = false;
+  // Smooth route entrance transition
+  const v = $("#view");
+  if (v && r !== lastModernRoute) {
+    lastModernRoute = r;
+    v.classList.remove("uh-enter");
+    void v.offsetWidth;
+    v.classList.add("uh-enter");
   }
 };
 render.force = _modRender.force;
 
-// Initialize upgraded navigation and render (single boot render)
-__UH_BOOT = false;
+// Initialize upgraded navigation and render
 buildNav();
 render.force = true;
 render();
-sync();
 })();
