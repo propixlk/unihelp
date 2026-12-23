@@ -3945,3 +3945,20 @@ body.qc-open > .fab{display:none}
 /* Home header links: same look as "All tasks" */
 .mx-h a.small,.snd-h a.small{font-weight:600;color:var(--acc);text-decoration:none}
 .mx-h a.small:hover,.snd-h a.small:hover{color:var(--cy)}
+
+/* ───────── motion and speed layer (transform/opacity only) ───────── */
+a,button,.btn,.chip,.tk,.mc{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.btn,.chip,.bnav a,.bnav button,.nav a,.uh-dtile,.tk,.mc,.fab{transition:transform .16s cubic-bezier(.2,.8,.2,1),background-color .16s,border-color .16s}
+.btn:active,.chip:active,.fab:active,.uh-dtile:active{transform:scale(.95)}
+.tk:active,.mc:active{transform:scale(.985)}
+@media (hover:hover){.tk:hover,.mc:hover{transform:translateY(-2px);border-color:var(--acc)}}
+.bnav a .ic,.bnav button .ic{display:inline-block;transition:transform .22s cubic-bezier(.3,1.5,.5,1)}
+.bnav .on .ic{transform:translateY(-2px) scale(1.12)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.mc,.tk{content-visibility:auto;contain-intrinsic-size:auto 110px}
+/* phones: live blur is the main cause of stutter, so use solid surfaces */
+@media (pointer:coarse){
+  .modal,.sheet,.bnav,.side,.card,.top{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .sheet,.bnav{background:var(--bg2)!important}
+}
+@media (prefers-reduced-motion:reduce){.btn,.chip,.tk,.mc,.bnav .ic{transition:none!important;transform:none!important}}

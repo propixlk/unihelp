@@ -478,7 +478,7 @@ function openForm({ title, sheet, row, fields, onDelete, extraBtns = "" }) {
   return form;
 }
 function closeModal() { $("#modal").classList.remove("on"); $("#sheet").classList.remove("wide"); $("#sheet").onkeydown = null; $("#sheet").innerHTML = ""; }
-$("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
+$("#modal").addEventListener("click", e => { if (e.target.id !== "modal") return; if (window.uhDirty && uhDirty()) return toast("Tap Save or Cancel to close"); closeModal(); });
 
 function openTaskForm(row) {
   const form = openForm({
@@ -3032,7 +3032,7 @@ const fmtHm = h => { const m = Math.round(h * 60); return m >= 60 ? `${Math.floo
 const hourLbl = h => `${fmtT(pad(h) + ":00")} – ${fmtT(pad((h + 1) % 24) + ":00")}`;
 const subjCode = v => { v = String(v || "").trim(); if (!v) return ""; if (subjMap()[v.toUpperCase()]) return v;
   const f = rows("Subject").find(s => norm(s.SubjectName) === norm(v)); return f ? String(f.SubjectCode).trim() : v; };
-const matsFor = code => code ? rows("Study_Materials").filter(r => r.Material_ID && sameCode(r.Subject_Code, code)) : [];
+const matsFor = code => code ? rows("Study_Materials").filter(r => r.Material_ID && !(window.uhTaskImage && uhTaskImage(r)) && sameCode(r.Subject_Code, code)) : [];
 const startOfDay = (off = 0) => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() + off); };
 const argmax = arr => { let bi = -1, bv = 0; arr.forEach((v, i) => { if (v > bv) { bv = v; bi = i; } }); return bi; };
 
@@ -3987,6 +3987,7 @@ const sizeLbl = b => b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1
 const catFor = type => ({ assignment: "Assignment", report: "Assignment", presentation: "Assignment", tutorial: "Tutorial", practical: "Practical", lab: "Practical", exam: "Paper", quiz: "Paper", viva: "Note" }[norm(type)] || "Other");
 const redraw = () => { render.force = true; render(); };
 window.UniFiles = { taskIdOf, filesFor, iconFor };
+window.uhTaskImage = r => !!taskIdOf(r) && [r.Document_Title, String(r.File || "").split(/[?#]/)[0]].some(x => /\.(jpe?g|png|gif|webp|heic|heif|bmp|svg)$/i.test(x));
 
 async function prepare(f) {
   // big photos are resized first; every other format is uploaded untouched
@@ -4048,10 +4049,11 @@ let editing = null;
 const _otf = openTaskForm;
 openTaskForm = row => { editing = row || null; _otf(row); };
 addImageDrop = form => {
-  const row = editing, isNew = !row, taskId = isNew ? uid() : row.ID;
+  const row = editing, isNew = !row, taskId = isNew ? (window.UH_TASKID || uid()) : row.ID;
+  form.dataset.tid = taskId;
   const imgLab = form.elements.Image.closest("label"); imgLab.hidden = true;
   const box = document.createElement("div"); box.className = "full att-box";
-  box.innerHTML = `<div class="att-title">Attachments <span class="tiny">— also listed in Materials</span></div><div class="att-cover"></div><div class="att-have"></div><div class="att-up"></div>`;
+  box.innerHTML = `<div class="att-title">Attachments <span class="tiny">— documents also appear in Library; images stay with the task</span></div><div class="att-cover"></div><div class="att-have"></div><div class="att-up"></div>`;
   imgLab.parentNode.insertBefore(box, imgLab);
   const have = $(".att-have", box), cover = $(".att-cover", box);
   const val = n => (form.elements[n] && form.elements[n].value) || "";
@@ -4082,6 +4084,7 @@ addImageDrop = form => {
   };
   const cancel = $("#fcan");
   if (cancel && isNew) cancel.onclick = () => { const n = filesFor(taskId).length; closeModal(); if (n) toast(`Task not saved — ${n} uploaded file(s) are kept in Materials`); };
+  form.addEventListener("uh:restore", paint);
   paint();
 };
 
@@ -4130,8 +4133,7 @@ const oldImages = () => {
 const _vm = VIEWS.materials, _bm = BIND.materials;
 VIEWS.materials = () => {
   const n = oldImages().length;
-  return (n ? `<div class="notice row wrap"><span class="sp">${n} older task image${n === 1 ? " is" : "s are"} not listed here yet.</span><button class="btn sm pri" id="impimg">Add to Materials</button></div>` : "") +
-    _vm().replace(/<div class="dz page" id="dzpage">[\s\S]*?<\/div>/, `<div class="dz page" id="dzpage"><b>📥 Upload files</b> <span class="tiny">drop several at once, or tap — any format, up to ${MAX_MB} MB each</span></div>`);
+  return _vm().replace(/<div class="dz page" id="dzpage">[\s\S]*?<\/div>/, `<div class="dz page" id="dzpage"><b>📥 Upload files</b> <span class="tiny">drop several at once, or tap — any format, up to ${MAX_MB} MB each</span></div>`);
 };
 BIND.materials = () => {
   _bm();
@@ -5016,7 +5018,7 @@ function tkCard(x, now, mc) {
 VIEWS.tasks = () => {
   const u = S.ui, now = new Date(), f = TK_FILTERS.includes(u.taskFilter) ? u.taskFilter : "pending", sort = SORTS[u.taskSort] ? u.taskSort : "date";
   const scope = tkScope(), cnt = {}; TK_FILTERS.forEach(k => cnt[k] = scope.filter(x => tkPass(x, k, now)).length);
-  const mc = {}; rows("Study_Materials").forEach(r => { if (r.Material_ID && r.Subject_Code) { const c = String(r.Subject_Code).trim().toUpperCase(); mc[c] = (mc[c] || 0) + 1; } });
+  const mc = {}; rows("Study_Materials").forEach(r => { if (r.Material_ID && r.Subject_Code && !uhTaskImage(r)) { const c = String(r.Subject_Code).trim().toUpperCase(); mc[c] = (mc[c] || 0) + 1; } });
   const list = scope.filter(x => tkPass(x, f, now)), G = tkGroups(list, sort, now), LIM = 10, open = u.tkOpen || (u.tkOpen = {});
   const taskSems = [...new Set([...semesters(), ...rows("Main Table").map(r => String(r.Semester || "").trim()).filter(Boolean)])].sort();
   const tile = (k, l, c) => `<button type="button" class="tkk ${k === "overdue" ? "red" : k === "done" ? "ok" : ""} ${f === k ? "on" : ""}" data-tf="${k}"><span>${l}</span><b>${cnt[k]}</b></button>`;
@@ -5082,7 +5084,7 @@ function mCard(r, mode) {
 }
 VIEWS.materials = () => {
   const u = S.ui, q = (u.matQ || "").toLowerCase(), mode = u.matView || "subject", layout = u.matLayout === "list" ? "list" : "grid", sort = mCmp[u.matSort] ? u.matSort : "new", now = new Date();
-  const all = rows("Study_Materials").filter(r => r.Material_ID);
+  const all = rows("Study_Materials").filter(r => r.Material_ID && !uhTaskImage(r));
   const list = all.filter(r => (!u.matSem || r.Semester === u.matSem) && (!u.matCat || (r.Category || "Other") === u.matCat) && (!u.matSub || r.Subject_Code === u.matSub)
     && (!q || [r.Document_Title, r.Subject_Code, r["Subject Name"], r.Category, r.Lecturer_Name].join(" ").toLowerCase().includes(q))).sort(mCmp[sort]);
   const cnt = {}; all.forEach(r => { const c = r.Category || "Other"; cnt[c] = (cnt[c] || 0) + 1; });
@@ -5095,7 +5097,7 @@ VIEWS.materials = () => {
   const chip = (v, l, n) => `<button type="button" class="chip ${(u.matCat || "") === v ? "on" : ""}" data-mc="${esc(v)}">${l}${n != null ? ` <i>${n}</i>` : ""}</button>`;
   const vb = (v, l) => `<button type="button" class="chip ${mode === v ? "on" : ""}" data-mv="${v}">${l}</button>`;
   const st = (l, v, i) => `<div class="mst"><b>${v}</b><span>${l}</span></div>`;
-  return `${oldImgs ? `<div class="notice row wrap"><span class="sp">${oldImgs} older task image${oldImgs === 1 ? " is" : "s are"} not listed here yet.</span><button class="btn sm pri" id="impimg">Add to Materials</button></div>` : ""}
+  return `
   <div class="mstats">${st("Files", all.length)}${st("Subjects", subjects)}${st("Categories", Object.keys(cnt).length)}${st("Added this week", week)}</div>
   <div class="dz page mdz" id="dzpage"><span class="mdz-i">📥</span><span><b>Upload files</b> <span class="tiny">drag &amp; drop several at once or tap · any format · up to 12 MB each</span></span></div>
   <div class="mbar"><div class="srch"><input type="search" id="mq" placeholder="Search materials…" value="${esc(u.matQ || "")}"></div>
@@ -6730,7 +6732,7 @@ const hasPractical = code => ["Timetable", "ExtraLec", "Attendance"].some(sh =>
   rows(sh).some(r => sameCode(r["Subject Code"], code) && kindOf(r) === "P")
 );
 const matsCount = code => code
-  ? rows("Study_Materials").filter(r => r.Material_ID && sameCode(r.Subject_Code, code)).length
+  ? rows("Study_Materials").filter(r => r.Material_ID && !(window.uhTaskImage && uhTaskImage(r)) && sameCode(r.Subject_Code, code)).length
   : 0;
 
 const recOn = (d, code, k) => rows("Attendance").find(r =>
@@ -6758,6 +6760,7 @@ function updateRecordStatus(id, status) {
   toast(`${subjName(ex["Subject Code"])}: ${status}`);
 }
 
+window.uhAttForm = (...a) => openAttStudioForm(...a);
 function openAttStudioForm(row, prefill) {
   const sem = S.ui.attSem || currentSem();
   const enforceType = f => {
@@ -8027,7 +8030,7 @@ function paintDrawer() {
 
 function pendingTaskCount() {
   try {
-    return rows("Main Table").filter(r => r.ID && !/done|complete|cancel/i.test(String(r.Status || ""))).length;
+    return rows("Main Table").filter(r => r.ID && !isDone(r.Status)).length;
   } catch { return 0; }
 }
 
@@ -9040,4 +9043,57 @@ if (vv && qc) {
   vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit();
 }
 redraw();
+})();
+
+;
+/* ═════════ drafts: popup entries survive minimise, reload and app close ═════════ */
+(() => {
+  const KEY = "uh_draft";
+  let cur = null;
+  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+  const drop = () => { try { localStorage.removeItem(KEY); } catch { } };
+  const fields = f => [...f.elements].filter(e => e.name && e.type !== "file" && e.type !== "password");
+  const val = e => e.type === "checkbox" || e.type === "radio" ? e.checked : e.value;
+  const changes = () => { const o = {}; fields(cur.form).forEach(e => { if (val(e) !== cur.base[e.name]) o[e.name] = val(e); }); return o; };
+  const live = () => cur && cur.form.isConnected;
+  window.uhDirty = () => !!(live() && Object.keys(changes()).length);
+  function keep() {
+    if (!live()) return;
+    const v = changes();
+    if (!Object.keys(v).length) return drop();
+    try { localStorage.setItem(KEY, JSON.stringify({ sheet: cur.sheet, id: cur.id, tid: cur.form.dataset.tid, route: location.hash, at: Date.now(), v })); } catch { }
+  }
+  const open0 = openForm, close0 = closeModal;
+  openForm = o => {
+    const form = open0(o), base = {};
+    fields(form).forEach(e => base[e.name] = val(e));
+    cur = { form, base, sheet: o.sheet, id: o.row ? o.row[ID_FIELD[o.sheet]] : null };
+    form.addEventListener("input", keep); form.addEventListener("change", keep);
+    return form;
+  };
+  closeModal = () => { if (cur) { cur = null; drop(); } close0(); };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
+  window.addEventListener("pagehide", keep);
+
+  function restore() {
+    const d = read(); if (!d) return;
+    if (Date.now() - d.at > 7 * 86400000) return drop();
+    const open = { "Main Table": openTaskForm, "Timetable": openTTForm, "ExtraLec": openExForm, "Assessment Results": openAssessForm, "Results": openResForm,
+      "Quick Note": openNoteForm, "Study_Materials": openMatForm, "Subject": openSubjectForm, "Teacher": openTeacherForm, "Attendance": window.uhAttForm }[d.sheet];
+    const row = d.id ? rows(d.sheet).find(r => String(r[ID_FIELD[d.sheet]]) === String(d.id)) : undefined;
+    if (!open || (d.id && !row)) return;   // keep the draft until its record has synced
+    if (d.route && location.hash !== d.route) location.hash = d.route;
+    window.UH_TASKID = d.id ? null : d.tid;
+    try { open(row); } finally { window.UH_TASKID = null; }
+    if (!live()) return;
+    fields(cur.form).forEach(e => {
+      if (!(e.name in d.v)) return;
+      const x = d.v[e.name];
+      if (typeof x === "boolean") e.checked = x;
+      else { if (e.tagName === "SELECT" && ![...e.options].some(o => o.value === x)) e.add(new Option(x, x)); e.value = x; }
+    });
+    cur.form.dispatchEvent(new Event("uh:restore"));
+    toast("Your unsaved entry is back");
+  }
+  setTimeout(restore, 0);
 })();
