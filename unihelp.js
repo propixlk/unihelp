@@ -2953,17 +2953,25 @@ render = () => {
 };
 
 // ───────── Home: daily AI message card ─────────
-const AI_EVERY = 6 * 3600000;
+const AI_EVERY = 3600000;   // 1 hour
+const dailyFresh = d => !!(d && d.at && Date.now() - d.at < AI_EVERY && d.date === todayStr());
+function refreshDaily() {
+  const c = cfg(), now = Date.now();
+  if (dailyFresh(load(AK.daily, null)) || !c.key || !navigator.onLine || now - (A.dailyTried || 0) < 10 * 60000) return;
+  A.dailyTried = now;
+  const all = "today tasks deadlines exam results marks assignment attendance timetable semester holiday focus sleep notes";
+  gemini(PROMPT.daily(), sys(all, 16000)).then(t => { save(AK.daily, { date: todayStr(), at: Date.now(), text: t }); if (route() === "home") { render.force = true; render(); } }).catch(() => { });
+}
+// keep it current while the app is being used (not while it's in the background)
+const dailyWatch = () => { if (document.visibilityState === "visible") refreshDaily(); };
+setInterval(dailyWatch, 60000);
+document.addEventListener("visibilitychange", dailyWatch);
+window.addEventListener("online", dailyWatch);
 function dailyCard() {
-  const d = load(AK.daily, null), c = cfg(), now = Date.now();
-  const fresh = d && d.at && now - d.at < AI_EVERY && d.date === todayStr();
-  if (!fresh && c.key && navigator.onLine && now - (A.dailyTried || 0) > 15 * 60000) {
-    A.dailyTried = now;
-    const all = "today tasks deadlines exam results marks assignment attendance timetable semester holiday focus sleep notes";
-    gemini(PROMPT.daily(), sys(all, 16000)).then(t => { save(AK.daily, { date: todayStr(), at: Date.now(), text: t }); if (route() === "home") { render.force = true; render(); } }).catch(() => { });
-  }
+  refreshDaily();
+  const d = load(AK.daily, null), today = d && d.date === todayStr();   // keep today's last message until the new one arrives
   return `<div class="card aidaily"><h3>🤖 Today's message<span class="sp"></span><a class="small" href="#coach">AI Coach →</a></h3>
-    <div class="aiout">${md(fresh ? d.text : offline("daily"))}${fresh ? `<p class="tiny">Updated ${new Date(d.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · refreshes every 6 hours</p>` : ""}</div>
+    <div class="aiout">${md(today ? d.text : offline("daily"))}${today ? `<p class="tiny">Updated ${new Date(d.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · refreshes every hour</p>` : ""}</div>
     <div class="row wrap" style="margin-top:10px;gap:6px"><a class="btn sm" href="#coach" data-goai="tomorrow">🌙 Tomorrow plan</a><a class="btn sm" href="#coach" data-goai="relax">🧘 Relax</a><a class="btn sm" href="#coach" data-goai="think">💭 Think</a></div></div>`;
 }
 const _home = VIEWS.home, _bh = BIND.home;
