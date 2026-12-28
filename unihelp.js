@@ -6396,10 +6396,11 @@ VIEWS.focus = () => {
   const st = T.st, p = S.settings.pomo, fs = focusStats(), gm = gardenMetrics(fs), g = growthState();
   const theme = curTheme(), plant = isPlantMode(), t = T.task();
   const C = 2 * Math.PI * 140;
-  const pend = rows("Main Table").filter(r => r.ID && !isDone(r.Status))
+  const pend = rows("Main Table").filter(r => r.ID && !isDone(r.Status) && norm(r.Type) !== "quick")
     .map(r => ({ r, k: mainKey(r) }))
     .sort((a, b) => (a.k ? a.k.date : 9e15) - (b.k ? b.k.date : 9e15))
     .slice(0, 14);
+  if (t && norm(t.Type) === "quick" && !isDone(t.Status)) pend.push({ r: t, k: null }); // keep the linked quick task in the dropdown
   const tab = ["queue", "garden", "insights", "reflect"].includes(FS.tab) ? FS.tab : "queue";
   const curSp = S.settings.pomo.species || "auto";
   const cycleFilled = st.mode === "long" ? p.longEvery : (st.cycle % p.longEvery);
@@ -9096,4 +9097,165 @@ redraw();
     toast("Your unsaved entry is back");
   }
   setTimeout(restore, 0);
+})();
+
+/* ═════════════════ quick-tasks.js ═════════════════
+   Extra (Quick) tasks. Stored in "Main Table" with Type = "Quick", so they sync like any task.
+   Subject is optional; focus sessions linked to a task inherit its subject. */
+(() => {
+"use strict";
+if (!TYPES.includes("Quick")) TYPES.push("Quick");
+TYPE_EMOJI.quick = "⚡";
+
+const isQuick = r => norm(r.Type) === "quick";
+const quick = () => rows("Main Table").filter(r => r.ID && isQuick(r));
+const byId = id => quick().find(r => String(r.ID) === String(id));
+const draft = { name: "", subject: "" };
+let filter = "all"; // Analytics list: all | subject | other
+
+// Force the next render: the Focus page otherwise skips it while an input has focus.
+const write = fn => { render.force = true; fn(); };
+const redraw = () => { render.force = true; render(); };
+
+function minutesById(from = "") {
+  const m = {};
+  rows("Pomodoro").forEach(r => {
+    if (norm(r.Type) !== "focus" || !r["Task ID"] || (from && String(r.Date).slice(0, 10) < from)) return;
+    m[r["Task ID"]] = (m[r["Task ID"]] || 0) + (Number(r.Minutes) || 0);
+  });
+  return m;
+}
+
+function add() {
+  const name = draft.name.trim();
+  if (!name) return toast("Type the task first");
+  const row = { ID: uid(), Type: "Quick", Status: "Pending", Name: name, Subject: draft.subject, Semester: currentSem() };
+  draft.name = "";
+  write(() => upsert("Main Table", row));
+  toast("Quick task added ⚡");
+}
+
+function toggle(id) {
+  const r = byId(id); if (!r) return;
+  const done = isDone(r.Status);
+  if (!done && T.st.taskId === id && !T.st.running) T.linkTask("");
+  write(() => upsert("Main Table", { ID: id, Status: done ? "Pending" : "Done ✅" }));
+}
+
+function start(id) {
+  T.linkTask(id);
+  if (!T.st.running) { if (T.st.mode !== "focus") T.setMode("focus"); T.start(); }
+  toast("⚡ Timer linked to this task");
+  redraw();
+}
+
+function remove(id) {
+  if (!confirm("Delete this quick task? Recorded focus time is kept.")) return;
+  if (T.st.taskId === id) T.linkTask("");
+  write(() => del("Main Table", id));
+}
+
+function edit(id) {
+  const r = byId(id); if (!r) return;
+  const form = openForm({
+    title: "Edit quick task", sheet: "Main Table", row: r, onDelete: false,
+    fields: [
+      { k: "Name", full: true, req: true },
+      { k: "Subject", label: "Subject (empty = not subject related)", type: "select", options: () => subjOptions(), full: true }
+    ]
+  });
+  const save0 = form.onsubmit;
+  form.onsubmit = e => {
+    const name = form.elements.Name.value, subject = form.elements.Subject.value;
+    render.force = true;
+    save0(e);
+    // move past sessions too, so the subject totals stay correct
+    rows("Pomodoro").filter(p => String(p["Task ID"]) === String(id))
+      .forEach(p => write(() => upsert("Pomodoro", { ID: p.ID, "Task Name": name, Subject: subject })));
+  };
+}
+
+function itemHTML(r, mins, full) {
+  const done = isDone(r.Status), id = esc(r.ID);
+  return `<div class="item qt ${done ? "qt-done" : ""} ${T.st.taskId === r.ID ? "on" : ""}">
+    <div class="em">${done ? "✅" : "⚡"}</div>
+    <div class="bd"><div class="tt">${esc(r.Name)}</div>
+      <div class="mt">${r.Subject ? "📚 " + esc(subjName(r.Subject)) : "🧩 Other"}${mins ? ` · ${mins} min focused` : ""}</div></div>
+    <div class="acts">
+      ${!done ? `<button type="button" class="btn sm" data-qt="start" data-id="${id}" title="Focus on this">▶</button>` : ""}
+      <button type="button" class="btn sm" data-qt="toggle" data-id="${id}" title="${done ? "Reopen" : "Mark done"}">${done ? "↩" : "✓"}</button>
+      ${full ? `<button type="button" class="btn sm" data-qt="edit" data-id="${id}" title="Edit">✎</button>
+      <button type="button" class="btn sm" data-qt="del" data-id="${id}" title="Delete">🗑</button>` : ""}
+    </div></div>`;
+}
+
+function focusCard() {
+  const all = quick(), open = all.filter(r => !isDone(r.Status)), mins = minutesById();
+  const opts = subjOptions().map(o => { const [v, l] = Array.isArray(o) ? o : [o, o];
+    return `<option value="${esc(v)}" ${String(v) === draft.subject ? "selected" : ""}>${esc(l)}</option>`; }).join("");
+  return `<section class="card qtcard">
+    <div class="fx2-sec-h"><span>⚡ Quick Tasks (${open.length})</span><a class="tiny" href="#analytics">Manage →</a></div>
+    <form class="qt-add">
+      <input type="text" name="qtname" maxlength="80" placeholder="Type an extra task…" value="${esc(draft.name)}">
+      <select name="qtsub" aria-label="Subject"><option value="">🧩 No subject</option>${opts}</select>
+      <button class="btn sm pri" type="submit">Add</button>
+    </form>
+    <div class="qt-list">${open.map(r => itemHTML(r, mins[r.ID])).join("") || `<div class="tiny">No quick tasks yet.</div>`}</div>
+  </section>`;
+}
+
+function analyticsCard() {
+  const R = S.ui.anRange === undefined ? 30 : S.ui.anRange;
+  const mins = minutesById(R ? ymd(new Date(Date.now() - (R - 1) * 864e5)) : "");
+  const all = quick();
+  const total = list => list.reduce((a, r) => a + (mins[r.ID] || 0), 0);
+  const sub = all.filter(r => r.Subject), other = all.filter(r => !r.Subject);
+  const shown = (filter === "subject" ? sub : filter === "other" ? other : all)
+    .slice().sort((a, b) => isDone(a.Status) - isDone(b.Status));
+  const chip = (k, l) => `<button type="button" class="chip ${filter === k ? "on" : ""}" data-qt="filter" data-id="${k}">${l}</button>`;
+  return `<section class="card qtcard" style="margin-top:16px">
+    <h3>⚡ Quick Tasks</h3>
+    <div class="kpis">
+      <div><b>${all.filter(r => !isDone(r.Status)).length}</b><span>open</span></div>
+      <div><b>${all.filter(r => isDone(r.Status)).length}</b><span>done</span></div>
+      <div><b>${total(sub)}m</b><span>subject focus</span></div>
+      <div><b>${total(other)}m</b><span>other focus</span></div>
+    </div>
+    <div class="chips">${chip("all", "All")}${chip("subject", "📚 Subject")}${chip("other", "🧩 Other")}</div>
+    <div class="qt-list">${shown.map(r => itemHTML(r, mins[r.ID], true)).join("") || `<div class="empty">No quick tasks here</div>`}</div>
+  </section>`;
+}
+
+function bind(card) {
+  card.addEventListener("click", e => {
+    const b = e.target.closest("[data-qt]"); if (!b) return;
+    const a = b.dataset.qt, id = b.dataset.id;
+    if (a === "filter") { filter = id; redraw(); }
+    else ({ start, toggle, edit, del: remove })[a](id);
+  });
+  const form = $(".qt-add", card);
+  if (!form) return;
+  form.elements.qtname.oninput = e => { draft.name = e.target.value; };
+  form.elements.qtsub.onchange = e => { draft.subject = e.target.value; };
+  form.onsubmit = e => { e.preventDefault(); add(); };
+}
+
+const focusBind = BIND.focus;
+BIND.focus = () => {
+  if (focusBind) focusBind();
+  const col = $("#fx2-root .fx2-grid > .fx2-col:not(.fx2-stagecol)"), ws = col && $(".fx2-ws", col);
+  if (!ws) return;
+  ws.insertAdjacentHTML("beforebegin", focusCard());
+  bind($(".qtcard", col));
+};
+
+const anBind = BIND.analytics;
+BIND.analytics = () => {
+  if (anBind) anBind();
+  const view = $("#view"), host = $(".uh-hub-body", view) || view;
+  host.insertAdjacentHTML("beforeend", analyticsCard());
+  bind($(".qtcard", host));
+};
+
+if (["focus", "analytics"].includes(route())) redraw();
 })();

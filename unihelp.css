@@ -3962,3 +3962,12 @@ a,button,.btn,.chip,.tk,.mc{touch-action:manipulation;-webkit-tap-highlight-colo
   .sheet,.bnav{background:var(--bg2)!important}
 }
 @media (prefers-reduced-motion:reduce){.btn,.chip,.tk,.mc,.bnav .ic{transition:none!important;transform:none!important}}
+/* ── Quick tasks ── */
+.qtcard .qt-add{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.qtcard .qt-add input{flex:2 1 180px;min-width:0}
+.qtcard .qt-add select{flex:1 1 130px;min-width:0}
+.qtcard .qt-list{max-height:340px;overflow-y:auto}
+.qtcard .item .bd{min-width:0}
+.qtcard .item .tt{overflow-wrap:anywhere}
+.qtcard .qt-done .tt{text-decoration:line-through;opacity:.6}
+.qtcard .item.on{outline:1px solid var(--acc)}
