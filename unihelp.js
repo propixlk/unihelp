@@ -992,8 +992,20 @@ BIND.settings = () => {
 };
 
 // ═════════════════════════ POMODORO ENGINE ═════════════════════════
-function focusStats() {
-  const list = rows("Pomodoro").filter(r => norm(r.Type) === "focus");
+// Does a session / task belong to the semester selected in Settings?
+// Order: its subject's semester → its task's semester → (sessions) the semester's date range.
+function inCurSem(r) {
+  const sem = currentSem(); if (!sem) return true;
+  const own = x => { const s = x && x.Subject && subjMap()[String(x.Subject).trim().toUpperCase()]; return String((s && s.Semester) || (x && x.Semester) || "").trim(); };
+  const tid = r["Task ID"], v = own(r) || (tid ? own(rows("Main Table").find(t => String(t.ID) === String(tid))) : "");
+  if (v) return v === sem;
+  const d = String(r.Date || "").slice(0, 10);
+  const pl = d && window.uhSemPlan && window.uhSemPlan(sem);
+  return !pl || (d >= ymd(pl.start) && d < ymd(pl.nextStart));
+}
+
+function focusStats(semOnly) {
+  const list = rows("Pomodoro").filter(r => norm(r.Type) === "focus" && (!semOnly || inCurSem(r)));
   const today = todayStr(), byDay = {}, bySubj = {};
   const weekAgo = ymd(new Date(Date.now() - 6 * 86400000));
   list.forEach(r => {
@@ -1748,7 +1760,7 @@ BIND.attendance = () => { $$("[data-at]").forEach(b => b.onclick = () => { S.ui.
 ROUTES.analytics = ["📈", "Analytics"]; SIDE.splice(4, 0, "analytics");
 VIEWS.analytics = () => {
   const R = S.ui.anRange === undefined ? 30 : S.ui.anRange, now = new Date(), goal = S.settings.pomo.goal, mins = r => Number(r.Minutes) || 0;
-  const all = rows("Pomodoro").filter(r => norm(r.Type) === "focus" && r.Date);
+  const all = rows("Pomodoro").filter(r => norm(r.Type) === "focus" && r.Date && inCurSem(r));
   const from = R ? ymd(new Date(Date.now() - (R - 1) * 864e5)) : "";
   const list = all.filter(r => !from || String(r.Date).slice(0, 10) >= from);
   const tot = list.reduce((a, r) => a + mins(r), 0), n = list.length;
@@ -1772,9 +1784,9 @@ VIEWS.analytics = () => {
   const subjParts = Object.entries(bySubj).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v], i) => ({ l: k, v, c: COLORS[i % COLORS.length], t: v + " min" }));
   const peakH = hrs.indexOf(Math.max(...hrs)), hh = h => `${h % 12 || 12}${h >= 12 ? "p" : "a"}`;
   const hourItems = Array.from({ length: 24 }, (_, h) => ({ l: hh(h), v: hrs[h], c: "var(--acc)" })).slice(5, 24).concat([{ l: hh(0), v: hrs[0], c: "var(--acc)" }, { l: hh(1), v: hrs[1], c: "var(--acc)" }, { l: hh(2), v: hrs[2], c: "var(--acc)" }, { l: hh(3), v: hrs[3], c: "var(--acc)" }, { l: hh(4), v: hrs[4], c: "var(--acc)" }]);
-  const fs = focusStats(), rc = v => `<button class="chip ${R === v ? "on" : ""}" data-ar="${v}">${v ? v + " days" : "All time"}</button>`;
+  const fs = focusStats(true), rc = v => `<button class="chip ${R === v ? "on" : ""}" data-ar="${v}">${v ? v + " days" : "Whole semester"}</button>`;
   const log = list.slice().sort((a, b) => (String(b.Date) + String(b["Start Time"])).localeCompare(String(a.Date) + String(a["Start Time"]))).slice(0, 15);
-  return `<div class="chips">${rc(7)}${rc(30)}${rc(90)}${rc(0)}<span class="sp"></span><a class="btn sm tom" href="#focus">🍅 Open timer</a></div>
+  return `<div class="tiny" style="margin-bottom:8px">🏫 Showing: <b>${esc(currentSem() || "All semesters (none selected)")}</b></div><div class="chips">${rc(7)}${rc(30)}${rc(90)}${rc(0)}<span class="sp"></span><a class="btn sm tom" href="#focus">🍅 Open timer</a></div>
   <div class="kpis"><div><b>${(tot / 60).toFixed(1)}h</b><span>total focus</span></div><div><b>${n}</b><span>sessions</span></div><div><b>${Math.round(tot / span)}m</b><span>avg / day</span></div>
     <div><b>${n ? Math.round(tot / n) : 0}m</b><span>avg session</span></div><div><b>🔥${fs.streak}</b><span>day streak</span></div><div><b>${goalDays}</b><span>days hit goal (${goal})</span></div></div>
   <div class="grid g2" style="margin-top:16px">
@@ -3818,6 +3830,7 @@ function semPlan(sem = currentSem()) {
   const phases = [{ name: "Lectures", em: "📘", s: start, e: lecEnd }, sl && { name: "Study Leave", em: "📖", s: slS, e: slE }, ex && { name: "Exams", em: "📝", s: exS, e: exE }, vac && { name: "Vacation", em: "🏖️", s: vS, e: vE }].filter(Boolean);
   return (_pcVal = { sem, row, start, weeks, weekList, lecEnd, phases, breaks: br, custom: !!row, nextStart: addDays(vE, 1), breakWeeks: weekList.filter(w => w.brk).length });
 }
+window.uhSemPlan = semPlan;
 function phaseOn(pl, d = new Date()) {
   const t = sod(d).getTime();
   if (t < pl.start.getTime()) return { name: "Before semester", em: "⏳" };
@@ -6409,7 +6422,7 @@ VIEWS.focus = () => {
 
   const paneHTML = tab === "queue" ? renderQueuePane(pend, st)
     : tab === "garden" ? renderGardenPane(fs, gm)
-    : tab === "insights" ? renderInsightsPane(fs, p)
+    : tab === "insights" ? renderInsightsPane(focusStats(true), p)
     : renderReflectPane();
 
   return `<div id="fx2-root" data-theme="${esc(theme)}" class="${p.hidePlantClock ? "hideclock" : ""}">
@@ -9207,7 +9220,7 @@ function focusCard() {
 function analyticsCard() {
   const R = S.ui.anRange === undefined ? 30 : S.ui.anRange;
   const mins = minutesById(R ? ymd(new Date(Date.now() - (R - 1) * 864e5)) : "");
-  const all = quick();
+  const all = quick().filter(inCurSem);
   const total = list => list.reduce((a, r) => a + (mins[r.ID] || 0), 0);
   const sub = all.filter(r => r.Subject), other = all.filter(r => !r.Subject);
   const shown = (filter === "subject" ? sub : filter === "other" ? other : all)
