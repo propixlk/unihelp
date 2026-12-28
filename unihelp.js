@@ -105,13 +105,25 @@ function semWeek(date = new Date()) {
   const w = Math.floor((sod(date) - sod(st)) / (7 * 86400000)) + 1 - (Number(r["Skipped Weeks Count"]) || 0);
   return w > 0 ? w : null;
 }
+// The date a task is judged by. "Due Date" is the END date.
+//  • has an end date  → never overdue before it
+//  • exam / event etc. with only a start date → overdue after that day is over
+//  • assignment / tutorial / report with only a start date → open-ended, never overdue
+const WORK_TYPES = ["assignment", "tutorial", "report"];
 function mainKey(r) {
-  const dl = DEADLINE_TYPES.includes(norm(r.Type));
-  const ds = dl ? (r["Due Date"] || r["Start Date"]) : (r["Start Date"] || r["Due Date"]);
-  const ts = dl ? (r["Due Time"] || r["Start Time"]) : (r["Start Time"] || r["Due Time"]);
-  const d = parseD(ds);
-  if (!d) return null;
-  return { date: ts ? withTime(d, ts) : withTime(d, "08:00"), hasTime: !!ts, time: ts };
+  const work = WORK_TYPES.includes(norm(r.Type)), done = isDone(r.Status), now = new Date();
+  const at = (d, t) => d ? { date: withTime(d, t || "08:00"), hasTime: !!t, time: t } : null;
+  const sd = parseD(r["Start Date"]), dd = parseD(r["Due Date"]);
+  const start = at(sd, r["Start Time"] || (!dd ? r["Due Time"] : ""));
+  // an end time without an end date means "ends the same day"
+  const end = at(dd, r["Due Time"] || (!sd ? r["Start Time"] : "")) || (!work ? at(sd && r["Due Time"] ? sd : null, r["Due Time"]) : null);
+  if (DEADLINE_TYPES.includes(norm(r.Type)) && end) return end;
+  if (!start) return end;
+  const started = start.hasTime ? start.date < now : dayDiff(now, start.date) < 0;
+  if (done || !started) return start;
+  if (end) return end;                                   // running now → judged by its end
+  if (dayDiff(now, start.date) === 0) return { ...start, hasTime: false };  // no end: today is not overdue yet
+  return work ? null : start;
 }
 function statusPill(s) {
   const n = norm(s);
@@ -5000,7 +5012,7 @@ function tkGroups(list, sort, now) {
   add("tmr", "Tomorrow", rest.filter(x => n(x) === 1));
   add("week", "This week", rest.filter(x => n(x) >= 2 && n(x) <= 7));
   add("later", "Later", rest.filter(x => n(x) > 7));
-  add("nodate", "No date", rest.filter(x => x.k === null));
+  add("nodate", "No due date", rest.filter(x => x.k === null));
   const byM = {};
   done.forEach(x => { const k = x.k ? ymd(x.k.date).slice(0, 7) : "none"; (byM[k] = byM[k] || []).push(x); });
   Object.keys(byM).sort().reverse().forEach(k => add("d" + k, k === "none" ? "Finished · no date" : `Finished · ${MONTHS[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`, byM[k], "ok"));
@@ -5017,7 +5029,7 @@ function tkCard(x, now, mc) {
   }
   const meta = [r.Subject && subjName(r.Subject), k && k.hasTime && fmtT(k.time), r.Location && "📍 " + r.Location].filter(Boolean).map(esc).join(" · ");
   const st = norm(r.Status), showSt = st && st !== "pending";
-  const dateBlock = k ? `<b>${k.date.getDate()}</b><span>${MONTHS[k.date.getMonth()]}</span><em>${DAYS[k.date.getDay()].slice(0, 3)}</em>` : `<b>–</b><span>No date</span>`;
+  const dateBlock = k ? `<b>${k.date.getDate()}</b><span>${MONTHS[k.date.getMonth()]}</span><em>${DAYS[k.date.getDay()].slice(0, 3)}</em>` : parseD(r["Start Date"]) ? `<b>${parseD(r["Start Date"]).getDate()}</b><span>${MONTHS[parseD(r["Start Date"]).getMonth()]}</span><em>Started</em>` : `<b>–</b><span>No date</span>`;
   return `<article class="tk ${done ? "done" : ""} ${over ? "over" : ""}" data-edit="${id}" tabindex="0" style="--k:${col}">
     <div class="tk-d">${dateBlock}</div>
     <div class="tk-b"><div class="tk-h"><span class="tk-t">${typeEmoji(r.Type)} ${esc(r.Name || r.Type)}</span>${r.Priority === "High" ? '<span class="pill bad">High</span>' : r.Priority ? `<span class="pill warn">${esc(r.Priority)}</span>` : ""}</div>
