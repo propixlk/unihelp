@@ -2790,7 +2790,7 @@ function offline(mode, extra) {
       `### 🎯 Goal for next week\n- ${fs.weekMin < p.goal * p.focus * 3 ? `Reach ${p.goal * p.focus * 4} focus minutes` : "Keep your streak alive every day"}${over.length ? "\n- Clear the overdue list first" : ""}`;
   }
   if (mode === "motivate") return pickRnd(MOTIV);
-  if (mode === "daily") { const h = now.getHours(); return `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"} ${name}! ${top ? `Today's focus: **${top.r.Name}**.` : "Nothing urgent today — a good day to get ahead."} ${pickDay(MOTIV, 3)}`; }
+  if (mode === "daily") { const h = now.getHours(); return `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"} ${name}! ${top ? `Today's focus: **${top.r.Name}**.` : "Nothing urgent today — a good day to get ahead."} ${MOTIV[(Math.floor(now.getTime() / 3600000)) % MOTIV.length]}`; }
   return "";
 }
 
@@ -2955,12 +2955,17 @@ render = () => {
 // ───────── Home: daily AI message card ─────────
 const AI_EVERY = 3600000;   // 1 hour
 const dailyFresh = d => !!(d && d.at && Date.now() - d.at < AI_EVERY && d.date === todayStr());
-function refreshDaily() {
+function refreshDaily(force) {
   const c = cfg(), now = Date.now();
-  if (dailyFresh(load(AK.daily, null)) || !c.key || !navigator.onLine || now - (A.dailyTried || 0) < 10 * 60000) return;
-  A.dailyTried = now;
+  if (A.dailyBusy || !c.key || !navigator.onLine) return;
+  if (!force && (dailyFresh(load(AK.daily, null)) || now - (A.dailyTried || 0) < 5 * 60000)) return;
+  A.dailyTried = now; A.dailyBusy = true;
   const all = "today tasks deadlines exam results marks assignment attendance timetable semester holiday focus sleep notes";
-  gemini(PROMPT.daily(), sys(all, 16000)).then(t => { save(AK.daily, { date: todayStr(), at: Date.now(), text: t }); if (route() === "home") { render.force = true; render(); } }).catch(() => { });
+  const redraw = () => { if (route() === "home") { render.force = true; render(); } };
+  gemini(PROMPT.daily(), sys(all, 16000))
+    .then(t => { save(AK.daily, { date: todayStr(), at: Date.now(), text: t }); A.dailyErr = ""; })
+    .catch(e => { A.dailyErr = e.message || "AI error"; })
+    .finally(() => { A.dailyBusy = false; redraw(); });
 }
 // keep it current while the app is being used (not while it's in the background)
 const dailyWatch = () => { if (document.visibilityState === "visible") refreshDaily(); };
@@ -2971,12 +2976,13 @@ function dailyCard() {
   refreshDaily();
   const d = load(AK.daily, null), today = d && d.date === todayStr();   // keep today's last message until the new one arrives
   return `<div class="card aidaily"><h3>🤖 Today's message<span class="sp"></span><a class="small" href="#coach">AI Coach →</a></h3>
-    <div class="aiout">${md(today ? d.text : offline("daily"))}${today ? `<p class="tiny">Updated ${new Date(d.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · refreshes every hour</p>` : ""}</div>
-    <div class="row wrap" style="margin-top:10px;gap:6px"><a class="btn sm" href="#coach" data-goai="tomorrow">🌙 Tomorrow plan</a><a class="btn sm" href="#coach" data-goai="relax">🧘 Relax</a><a class="btn sm" href="#coach" data-goai="think">💭 Think</a></div></div>`;
+    <div class="aiout">${md(today ? d.text : offline("daily"))}${today ? `<p class="tiny">Updated ${new Date(d.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · refreshes every hour</p>` : `<p class="tiny">📴 Built-in message${cfg().key ? "" : " — add a Gemini key in AI Coach for AI messages"}</p>`}${A.dailyErr ? `<p class="tiny">⚠️ Update failed: ${esc(A.dailyErr)}</p>` : ""}</div>
+    <div class="row wrap" style="margin-top:10px;gap:6px"><button type="button" class="btn sm" data-airef="1">↻ Update</button><a class="btn sm" href="#coach" data-goai="tomorrow">🌙 Tomorrow plan</a><a class="btn sm" href="#coach" data-goai="relax">🧘 Relax</a><a class="btn sm" href="#coach" data-goai="think">💭 Think</a></div></div>`;
 }
 const _home = VIEWS.home, _bh = BIND.home;
 VIEWS.home = () => _home().replace('<div class="tiles">', () => dailyCard() + '<div class="tiles">');
-BIND.home = () => { _bh(); $$("[data-goai]").forEach(b => b.onclick = () => { A.mode = b.dataset.goai; A.out = null; A.err = ""; }); };
+BIND.home = () => { _bh(); $$("[data-goai]").forEach(b => b.onclick = () => { A.mode = b.dataset.goai; A.out = null; A.err = ""; });
+  $$("[data-airef]").forEach(b => b.onclick = () => { if (!cfg().key || !navigator.onLine) return toast(cfg().key ? "You're offline" : "Add a Gemini key in AI Coach first"); toast("Updating message…"); refreshDaily(true); }); };
 
 // ───────── styles ─────────
 document.head.insertAdjacentHTML("beforeend", `<style>
