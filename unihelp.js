@@ -2977,12 +2977,12 @@ function dailyCard() {
   const d = load(AK.daily, null), today = d && d.date === todayStr();   // keep today's last message until the new one arrives
   return `<div class="card aidaily"><h3>🤖 Today's message<span class="sp"></span><a class="small" href="#coach">AI Coach →</a></h3>
     <div class="aiout">${md(today ? d.text : offline("daily"))}${today ? `<p class="tiny">Updated ${new Date(d.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · refreshes every hour</p>` : `<p class="tiny">📴 Built-in message${cfg().key ? "" : " — add a Gemini key in AI Coach for AI messages"}</p>`}${A.dailyErr ? `<p class="tiny">⚠️ Update failed: ${esc(A.dailyErr)}</p>` : ""}</div>
-    <div class="row wrap" style="margin-top:10px;gap:6px"><button type="button" class="btn sm" data-airef="1">↻ Update</button><a class="btn sm" href="#coach" data-goai="tomorrow">🌙 Tomorrow plan</a><a class="btn sm" href="#coach" data-goai="relax">🧘 Relax</a><a class="btn sm" href="#coach" data-goai="think">💭 Think</a></div></div>`;
+    <div class="row wrap" style="margin-top:10px;gap:6px"><a class="btn sm pri" href="#coach" data-goai="today">☀️ Plan my day</a><a class="btn sm" href="#coach" data-goai="tomorrow">🌙 Tomorrow plan</a></div></div>`;
 }
 const _home = VIEWS.home, _bh = BIND.home;
 VIEWS.home = () => _home().replace('<div class="tiles">', () => dailyCard() + '<div class="tiles">');
-BIND.home = () => { _bh(); $$("[data-goai]").forEach(b => b.onclick = () => { A.mode = b.dataset.goai; A.out = null; A.err = ""; });
-  $$("[data-airef]").forEach(b => b.onclick = () => { if (!cfg().key || !navigator.onLine) return toast(cfg().key ? "You're offline" : "Add a Gemini key in AI Coach first"); toast("Updating message…"); refreshDaily(true); }); };
+BIND.home = () => { _bh(); $$("[data-goai]").forEach(b => b.onclick = () => { A.mode = b.dataset.goai; A.out = null; A.err = ""; if (A.mode === "today") run("today"); });
+};
 
 // ───────── styles ─────────
 document.head.insertAdjacentHTML("beforeend", `<style>
