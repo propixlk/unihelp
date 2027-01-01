@@ -27,7 +27,7 @@ const S = {
   settings: Object.assign({}, DEFAULT_SETTINGS, load(K.settings, {})),
   syncing: false, syncErr: "",
   ui: { taskFilter: "pending", taskType: "", taskQ: "", schedTab: "week", calMonth: null, calSel: null,
-        attSem: null, matQ: "", matSem: "", noteFilter: "pending" }
+        attSem: null, matQ: "", matSem: null, noteFilter: "pending" }
 };
 S.settings.pomo = Object.assign({}, DEFAULT_SETTINGS.pomo, S.settings.pomo || {});
 const persistSettings = () => save(K.settings, S.settings);
@@ -132,18 +132,22 @@ function statusPill(s) {
 }
 
 /** Everything on a date: [{t:Date, kind, emoji, title, meta, ref}] */
-function agenda(date) {
+function agenda(date, keepCanceled) {
+  const dk = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const ck = r => String(r["Subject Code"] || "").trim().toUpperCase() + (/pract|lab/i.test(String(r.Type || "")) ? "|P" : "|L");
+  const off = new Set(keepCanceled ? [] : rows("Attendance").filter(r => String(r.Date).slice(0, 10) === dk && norm(r.Status).includes("cancel")).map(ck));
   const sem = currentSem(), out = [], day = DAYS[date.getDay()];
   rows("Timetable").forEach(r => {
     if (String(r["Day of Week"] || "").trim() !== day || !r["Start Time"]) return;
     if (sem && r.Semester && String(r.Semester).trim() !== sem) return;
+    if (off.has(ck(r))) return;
     const t = teacherById(r.Lecturer);
     out.push({ t: withTime(date, r["Start Time"]), end: r["End Time"], kind: "lec", emoji: "🕐", title: subjName(r["Subject Code"]) || r["Subject Name"],
       meta: [r["Subject Code"], r.Location && "📍 " + r.Location, t && "👨‍🏫 " + t.Name].filter(Boolean).join(" · "), sheet: "Timetable", row: r });
   });
   rows("ExtraLec").forEach(r => {
     const d = parseD(r.Day);
-    if (!sameDay(d, date)) return;
+    if (!sameDay(d, date) || off.has(ck(r))) return;
     out.push({ t: withTime(date, r["Start Time"] || "00:00"), end: r["End Time"], kind: "extra", emoji: "🆕", title: (subjName(r["Subject Code"]) || r["Subject Name"]) + " (Extra)",
       meta: [r["Subject Code"], r.Location && "📍 " + String(r.Location).slice(0, 80)].filter(Boolean).join(" · "), sheet: "ExtraLec", row: r });
   });
@@ -592,7 +596,7 @@ VIEWS.attendance = () => {
   const st = attendanceStats(sem);
   const subs = rows("Subject").filter(s => s.Semester === sem);
   const codes = [...new Set([...subs.map(s => s.SubjectCode), ...Object.keys(st)])];
-  const todayCodes = [...new Set(agenda(now).filter(a => a.kind === "lec" || a.kind === "extra").map(a => a.row["Subject Code"]))];
+  const todayCodes = [...new Set(agenda(now, true).filter(a => a.kind === "lec" || a.kind === "extra").map(a => a.row["Subject Code"]))];
   const markCodes = todayCodes.length ? todayCodes : codes;
   const marked = c => rows("Attendance").find(r => r.Date === todayStr() && r["Subject Code"] === c);
   let tp = 0, tt = 0; Object.values(st).forEach(v => { tp += v.present; tt += v.total; });
@@ -1963,7 +1967,7 @@ VIEWS.attendance = () => {
   const tabs = `<div class="chips"><button class="chip ${t === "mark" ? "on" : ""}" data-at="mark">✍️ Mark</button><button class="chip ${t === "analysis" ? "on" : ""}" data-at="analysis">📊 Analysis</button></div>`;
   if (t === "analysis") { SPLIT = true; try { return tabs + attAnalysis(sem); } finally { SPLIT = false; } }
   const st = splitStats(sem), seen = new Set(), comb = _as(sem);
-  const today = agenda(now).filter(a => (a.kind === "lec" || a.kind === "extra") && a.row["Subject Code"]).filter(a => {
+  const today = agenda(now, true).filter(a => (a.kind === "lec" || a.kind === "extra") && a.row["Subject Code"]).filter(a => {
     const key = String(a.row["Subject Code"]).trim().toUpperCase() + kind(a.row); return seen.has(key) ? false : (seen.add(key), true); });
   let P = 0, Tt = 0; Object.values(comb).forEach(v => { P += v.present; Tt += v.total; });
   const subs = [...new Set([...rows("Subject").filter(s => s.SubjectCode && s.Semester === sem).map(s => String(s.SubjectCode).trim()), ...Object.keys(comb)])];
@@ -4043,15 +4047,23 @@ function saveMaterial(file, url, meta) {
 }
 
 /** Multi-file drop zone. Files upload one after another; each success is saved to Materials at once, so nothing gets lost. */
-function uploader(host, getMeta, onDone) {
+function uploader(host, getMeta, onDone, rename) {
   host.innerHTML = `<div class="dz up-dz" tabindex="0"><b>📎 Add files</b> <span>drag & drop, or tap to choose several</span><div class="tiny">PDF · Word · Excel · PowerPoint · ZIP · code · images · audio · any other type — up to ${MAX_MB} MB each</div></div>
     <input type="file" multiple hidden><div class="up-list"></div>`;
   const dz = $(".up-dz", host), inp = $("input[type=file]", host), list = $(".up-list", host);
   const q = []; let running = false;
+  const named = (t, file) => { t = (t || "").trim(); if (!t) return file; const m = file.match(/\.[a-z0-9]{1,8}$/i); return m && !t.toLowerCase().endsWith(m[0].toLowerCase()) ? t + m[0] : t; };
   const paint = () => {
+    const ae = document.activeElement, fi = ae && list.contains(ae) ? ae.dataset.title : null, pos = fi != null ? ae.selectionStart : 0;
     list.innerHTML = q.map((x, i) => `<div class="up-row ${x.state}"><span>${EXT_ICON[extOf(x.file.name)] || "📄"}</span><span class="up-name">${esc(x.file.name)}</span><span class="tiny">${sizeLbl(x.file.size)}</span>
       <span class="up-state">${x.state === "ok" ? "✓ Saved" : x.state === "run" ? "Uploading…" : x.state === "err" ? esc(x.err) : "Waiting"}</span>
-      ${x.state === "err" && x.retry ? `<button type="button" class="btn sm" data-retry="${i}">Retry</button>` : ""}</div>`).join("");
+      ${x.state === "err" && x.retry ? `<button type="button" class="btn sm" data-retry="${i}">Retry</button>` : ""}</div>${rename ? `<input type="text" data-title="${i}" value="${esc(x.title || "")}" placeholder="Document name (blank = file name)" aria-label="Document name for ${esc(x.file.name)}" style="width:100%;margin:2px 0 8px">` : ""}`).join("");
+    $$("[data-title]", list).forEach(inp => {
+      const x = q[inp.dataset.title];
+      inp.oninput = () => { x.title = inp.value; };
+      inp.onchange = () => { if (x.id) upsert("Study_Materials", { Material_ID: x.id, Document_Title: named(x.title, x.saved) }); };
+      if (inp.dataset.title === fi) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    });
     $$("[data-retry]", list).forEach(b => b.onclick = () => { q[b.dataset.retry].state = "wait"; paint(); pump(); });
   };
   async function pump() {
@@ -4061,7 +4073,7 @@ function uploader(host, getMeta, onDone) {
       x.state = "run"; paint();
       try {
         const f = await prepare(x.file), r = await uploadFile(f);
-        x.state = "ok"; saveMaterial(f, r.url, getMeta()); if (onDone) onDone(f, r.url);
+        x.state = "ok"; x.saved = f.name; x.id = saveMaterial({ name: named(x.title, f.name) }, r.url, getMeta()); if (onDone) onDone(f, r.url);
       } catch (e) { x.state = "err"; x.err = e.message || "Upload failed"; x.retry = true; }
       paint();
     }
@@ -4151,7 +4163,7 @@ document.addEventListener("click", e => {
 function openBulk(files, defs = {}) {
   const defSub = defs.subject != null ? defs.subject : (S.ui.matSub || "");
   const defCat = defs.category || S.ui.matCat || "Note";
-  const defSem = defs.semester || S.ui.matSem || currentSem();
+  const defSem = defs.semester || S.ui.matSem || currentSem();   // new uploads
   const sh = $("#sheet"); sh.classList.remove("wide");
   sh.innerHTML = `<div class="row" style="margin-bottom:10px"><h2 style="margin:0;flex:1">Upload study materials</h2><button class="btn sm" id="bkclose">✕</button></div>
     <div class="fgrid"><label class="f full"><span>Subject (applies to all files)</span><select id="bksub"><option value="">General</option>${subjOptions().map(([c, l]) => `<option value="${esc(c)}" ${defSub === c ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
@@ -4159,7 +4171,7 @@ function openBulk(files, defs = {}) {
     <label class="f"><span>Semester</span><select id="bksem">${semesters().map(s => `<option ${s === defSem ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label></div>
     <div id="bkup"></div><div class="row" style="margin-top:12px"><button class="btn sm" id="bklink">Add a link instead</button><span class="sp"></span><button class="btn pri" id="bkdone">Done</button></div>`;
   $("#modal").classList.add("on");
-  const up = uploader($("#bkup"), () => ({ subject: ($("#bksub") || {}).value, category: ($("#bkcat") || {}).value, semester: ($("#bksem") || {}).value }));
+  const up = uploader($("#bkup"), () => ({ subject: ($("#bksub") || {}).value, category: ($("#bkcat") || {}).value, semester: ($("#bksem") || {}).value }), null, true);
   $("#bkclose").onclick = $("#bkdone").onclick = () => { if (up.busy() && !confirm("Files are still uploading. Close anyway? (they continue in the background)")) return; closeModal(); redraw(); };
   $("#bklink").onclick = () => { closeModal(); openMatForm(); };
   if (files && files.length) up.add(files);
@@ -5119,14 +5131,16 @@ function mCard(r, mode) {
       ${sub ? `<div class="mc-s">${sub}</div>` : ""}</div>
     <div class="mc-a">${r.File ? `<button type="button" class="btn sm pri" data-view="${mid}">Open</button>` : `<span class="tiny mc-nof">No file attached</span>`}
       ${id ? `<a class="btn sm" href="https://drive.google.com/uc?export=download&id=${esc(id)}" target="_blank" rel="noopener" title="Download" aria-label="Download">⬇</a>` : ""}
-      <button type="button" class="btn sm" data-matedit="${mid}" title="Edit" aria-label="Edit">✎</button></div></article>`;
+      <button type="button" class="btn sm" data-matedit="${mid}" title="Edit" aria-label="Edit">✎</button>
+      <button type="button" class="btn sm dan" data-matdel="${mid}" title="Delete" aria-label="Delete">🗑</button></div></article>`;
 }
 VIEWS.materials = () => {
   const u = S.ui, q = (u.matQ || "").toLowerCase(), mode = u.matView || "subject", layout = u.matLayout === "list" ? "list" : "grid", sort = mCmp[u.matSort] ? u.matSort : "new", now = new Date();
   const all = rows("Study_Materials").filter(r => r.Material_ID && !uhTaskImage(r));
-  const list = all.filter(r => (!u.matSem || r.Semester === u.matSem) && (!u.matCat || (r.Category || "Other") === u.matCat) && (!u.matSub || r.Subject_Code === u.matSub)
+  const sem = u.matSem ?? currentSem(), inSemPick = r => !sem || !r.Semester || String(r.Semester).trim() === sem;
+  const list = all.filter(r => inSemPick(r) && (!u.matCat || (r.Category || "Other") === u.matCat) && (!u.matSub || r.Subject_Code === u.matSub)
     && (!q || [r.Document_Title, r.Subject_Code, r["Subject Name"], r.Category, r.Lecturer_Name].join(" ").toLowerCase().includes(q))).sort(mCmp[sort]);
-  const cnt = {}; all.forEach(r => { const c = r.Category || "Other"; cnt[c] = (cnt[c] || 0) + 1; });
+  const inSemAll = all.filter(inSemPick), cnt = {}; inSemAll.forEach(r => { const c = r.Category || "Other"; cnt[c] = (cnt[c] || 0) + 1; });
   const subjects = new Set(all.map(r => r.Subject_Code).filter(Boolean)).size;
   const week = all.filter(r => { const d = parseD(r.Upload_Date); if (!d) return false; const n = dayDiff(d, now); return n >= 0 && n <= 7; }).length;
   const used = new Set(all.map(r => driveId(r.File) || r.File)), oldImgs = rows("Main Table").filter(r => r.ID && r.Image && !used.has(driveId(r.Image) || r.Image)).length;
@@ -5141,10 +5155,10 @@ VIEWS.materials = () => {
   <div class="dz page mdz" id="dzpage"><span class="mdz-i">📥</span><span><b>Upload files</b> <span class="tiny">drag &amp; drop several at once or tap · any format · up to 12 MB each</span></span></div>
   <div class="mbar"><div class="srch"><input type="search" id="mq" placeholder="Search materials…" value="${esc(u.matQ || "")}"></div>
     <select id="msub"><option value="">All subjects</option>${subjOptions().map(([c, l]) => `<option value="${esc(c)}" ${u.matSub === c ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-    <select id="ms"><option value="">All semesters</option>${semesters().map(s => `<option ${u.matSem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+    <select id="ms"><option value="">All semesters</option>${[...new Set([...semesters(), currentSem()].filter(Boolean))].map(s => `<option ${sem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
     <select id="msort" title="Sort by">${Object.entries(MSORT).map(([k, l]) => `<option value="${k}" ${sort === k ? "selected" : ""}>${l}</option>`).join("")}</select>
     <div class="seg2 mlay" role="group" aria-label="Layout"><button type="button" data-mlayout="grid" class="${layout === "grid" ? "on" : ""}" title="Cards" aria-label="Cards">▦</button><button type="button" data-mlayout="list" class="${layout === "list" ? "on" : ""}" title="Compact list" aria-label="List">☰</button></div></div>
-  <div class="chips mchips">${chip("", "All", all.length)}${matCats().map(c => chip(c, `${CAT_EMOJI[c] || "📄"} ${esc(c)}`, cnt[c] || 0)).join("")}</div>
+  <div class="chips mchips">${chip("", "All", inSemAll.length)}${matCats().map(c => chip(c, `${CAT_EMOJI[c] || "📄"} ${esc(c)}`, cnt[c] || 0)).join("")}</div>
   <div class="chips mchips"><span class="tiny" style="align-self:center">Group by</span>${vb("subject", "Subject")}${vb("category", "Category")}${vb("list", "Flat list")}<span class="sp"></span><span class="tiny" style="align-self:center">${list.length} file${list.length === 1 ? "" : "s"}</span></div>
   ${entries.length ? entries.map(([g, l]) => { const shut = !!closed[g], more = !!opened["m" + g], single = mode === "list" && entries.length === 1;
     return `<section class="msec">${single ? "" : `<button type="button" class="msec-h ${shut ? "shut" : ""}" data-mcol="${esc(g)}" aria-expanded="${!shut}"><span class="chev">▾</span><span class="msec-n">${esc(g)}</span><i>${l.length}</i></button>`}
@@ -5160,6 +5174,13 @@ BIND.materials = () => {
   $$("[data-mcol]").forEach(b => b.onclick = () => { const g = b.dataset.mcol, c = S.ui.matClosed || (S.ui.matClosed = {}); c[g] = !c[g];
     b.classList.toggle("shut", c[g]); b.setAttribute("aria-expanded", String(!c[g])); const body = b.nextElementSibling; if (body) body.hidden = c[g]; });
   $$("[data-mmore]").forEach(b => b.onclick = () => { const o = S.ui.matOpen || (S.ui.matOpen = {}); o["m" + b.dataset.mmore] = !o["m" + b.dataset.mmore]; redo(); });
+  $$("[data-matdel]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const r = rows("Study_Materials").find(x => x.Material_ID === b.dataset.matdel); if (!r) return;
+    const att = UniFiles.taskIdOf(r) ? " It will also be removed from its task." : "";
+    if (!confirm(`Delete "${r.Document_Title || "Untitled"}" from Library?${att}`)) return;
+    del("Study_Materials", r.Material_ID); toast("Deleted"); redo();
+  });
   $$(".mc").forEach(c => c.onkeydown = e => { if (e.key === "Enter" && e.target === c) c.click(); });
 };
 
